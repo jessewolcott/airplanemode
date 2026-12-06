@@ -178,7 +178,7 @@ Done and pushed (CI green):
   (looked good); not yet on the R6S.
 - **Current releases** (pinned in `compose.yaml`): Dark Light 0.3.2, Drop 0.3.0, Guide 0.1.2,
   Cinema 0.2.0, QuickShot 0.1.3, Doom 0.1.1, Gate Change 0.2.0, Passport 0.2.0, Wayfarer 0.2.1,
-  The Couch 0.2.4, TV Board 0.1.0, First aid 0.1.0.
+  The Couch 0.2.4, TV Board 0.1.1, First aid 0.1.0.
 - Every repo has checked-in `llm/` notes ("how it's built", for LLMs and engineers), kept out of
   the images by `.dockerignore`. The code wins when they disagree; fix the notes.
 - GL.iNet lite profile without the model apps (decision 0017).
@@ -210,7 +210,7 @@ Done and pushed (CI green):
   home (admin's `GET /api/home`: named people here now, opt-out `on_tv` in the landing page's
   name dialog), notes and reservations from phones (anyone posts, poster or admin removes), and
   a slideshow of Drop's `TV` folder. Checked by tests and in the dev stack at 1080p and phone
-  size; not on a real TV or the R6S's HDMI (the kiosk is the next step). Released: TV Board 0.1.0.
+  size; not on a real TV or the R6S's HDMI (the kiosk is the next step). Released: TV Board 0.1.0; 0.1.1 shows the box's address from `?addr=` (decision 0031).
 - Hotspot name (decision 0028): `router-setup.sh` renames firmware-default hotspots (`OpenWrt*`,
   `FriendlyWrt*`, `ImmortalWrt*`, `GL-*`, LAN only) to `airplane.mode-XXXXXX` (LAN MAC) with a
   generated `xxxx-xxxx-xxxx` password; a picked name is never touched. The Wi-Fi switches after

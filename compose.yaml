@@ -144,7 +144,7 @@ services:
   # TV Board: who's home, notes and reservations from phones, and a slideshow of Drop's TV
   # folder, on any screen at /tv/screen.
   tv:
-    image: ghcr.io/jessewolcott/airplanemode-tv:0.1.0
+    image: ghcr.io/jessewolcott/airplanemode-tv:0.1.1
     environment:
       DROP_URL: http://drop:8000
       ADMIN_URL: http://admin:8000    # who's home, who's who names, the admin

@@ -129,5 +129,16 @@ Served by FastAPI at `/admin/` (`StaticFiles(html=True)`). It has a login card a
 ## Screenshots
 
 `docs/screenshots/` (`landing-online.png`, `landing-signin.png`, `admin-vpn-devices.png`,
-`guide-ask.png`, `drop.png`) were taken from the dev stack with the mock router. Retake them from
-the dev stack when the UI changes.
+`guide-ask.png`, `drop.png`, `gatechange-table.png`, `couch-chat.png`) were taken from the dev
+stack with the mock router (last retaken 2026-12-06, with the apps' own shots). Retake them from
+the dev stack when the UI changes; the homepage (`../airplanemode-site/assets/`) has copies of
+the landing and guide shots. Tips:
+- Drop's items expire after 7 days, so seed fresh demo media first (ffmpeg `lavfi` test sources
+  such as `mandelbrot` or `smptebars`, uploaded as the admin into folders like *Coastal Life* /
+  *Season 1* with `Show.S01E01.Title.mp4` names). Cinema's resume positions are localStorage
+  `cinema.p.<id>` = `{t, d, at}`.
+- Every browser on the dev stack is the same device to who's who (same address). To seat a second
+  person in a room, call the app's container directly with `X-Forwarded-For` set to a mock lease
+  (`192.168.2.140` is Kim's iPhone).
+- The admin's VPN card shows *connected* only while the mock is online (sign in at
+  `POST /api/mock/portal` first); `DELETE /api/admin/usage` resets data use.

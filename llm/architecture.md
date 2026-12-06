@@ -29,7 +29,7 @@ Defined in `compose.yaml`. Only `proxy` publishes a port.
 | `llm` | `ghcr.io/ggml-org/llama.cpp:server-b12602` | 8080 | `models` → `/models` | Shared model, **only with profile `llm`** (R6S). `cpuset: ${LLM_CPUS}` (R6S: `4-7`, the A76 cores), `--cache-ram ${LLM_CACHE_RAM:-256}` (decision 0024) |
 | `darklight` | `ghcr.io/jessewolcott/airplanemode-darklight:0.3.2` | 8000 | (none) | Text adventure (uses LLM) |
 | `drop` | `...-drop:0.3.0` | 8000 | `drop-data` | File/notes sharing. Asks admin for session checks |
-| `cinema` | `...-cinema:0.2.0` | 8000 | `cinema-data` (posters) | Plays Drop's media, TV series since 0.1.1, watch parties since 0.2.0 (`DROP_URL=http://drop:8000`, `ADMIN_URL`) |
+| `cinema` | `...-cinema:0.3.0` | 8000 | `cinema-data` (posters) | Plays Drop's media, TV series since 0.1.1, watch parties since 0.2.0, On the TV + remote since 0.3.0 (`../api/tv/*`, decision 0032) (`DROP_URL=http://drop:8000`, `ADMIN_URL`) |
 | `quickshot` | `...-quickshot:0.1.3` | 8000 | `quickshot-data` | Swipe feed over Drop's QuickShot folder. Admin deletes comments |
 | `tv` | `...-tv:0.1.1` | 8000 | `tv-data` (board.json) | TV Board: who's home (`/api/home`), notes, reservations, Drop `TV` folder slideshow at `/tv/screen` |
 | `firstaid` | `...-firstaid:0.1.0` | 8000 | `firstaid-data` (~175 MB WikiMed) | First aid: hand-checked emergency numbers/embassies/phrases, WikiMed; asks admin `/api/where` (decision 0030) |

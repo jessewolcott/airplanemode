@@ -8,7 +8,7 @@ Authoritative rules: `docs/app-contract.md`. Background: decisions 0001, 0005, 0
 |---|---|---|---|---|---|
 | `darklight` | `airplanemode-darklight:0.3.2` | yes (optional) | none | llm | Text adventures (three worlds), party mode |
 | `drop` | `airplanemode-drop:0.3.0` | no | `drop-data` | admin (`ADMIN_URL`) | Files/notes between devices. Folders, "downloads off" for the admin. Read-only for non-admins unless the admin opens it up (decision 0026). `.wad` = `application/x-doom-wad` |
-| `cinema` | `airplanemode-cinema:0.2.0` | no | `cinema-data` (posters) | drop (`DROP_URL`), admin (`ADMIN_URL`, who's who) | Streams Drop's media straight from `/drop/api/files/<id>`. Declares `opens`. Watch parties on the Rooms SDK (decision 0023) |
+| `cinema` | `airplanemode-cinema:0.3.0` | no | `cinema-data` (posters) | drop (`DROP_URL`), admin (`ADMIN_URL`, who's who) | Streams Drop's media straight from `/drop/api/files/<id>`. Declares `opens`. Watch parties on the Rooms SDK (decision 0023) |
 | `tv` | `airplanemode-tv:0.1.1` | no | `tv-data` (board.json) | drop, admin (`ADMIN_URL`: `/api/home`, who's who, admin) | TV Board: who's home, notes, reservations, slideshow of Drop's `TV` folder; `/tv/screen` on any screen (decision 0027) |
 | `firstaid` | `airplanemode-firstaid:0.1.0` | no (on purpose) | `firstaid-data` (WikiMed ZIM, ~175 MB) | admin (`ADMIN_URL`: `/api/where`) | Emergency numbers, embassies and phrases per country, checked by hand; WikiMed offline; the country from the phone's time zone + the public IP (decision 0030) |
 | `quickshot` | `airplanemode-quickshot:0.1.3` | no | `quickshot-data` (comments.json, stats.json) | drop, admin | Swipe feed over Drop's top-level `QuickShot` folder |

@@ -120,7 +120,7 @@ services:
 
   # Plays the videos and music on Drop. The browser streams them from /drop/ directly.
   cinema:
-    image: ghcr.io/jessewolcott/airplanemode-cinema:0.2.0
+    image: ghcr.io/jessewolcott/airplanemode-cinema:0.3.0
     environment:
       DROP_URL: http://drop:8000
       ADMIN_URL: http://admin:8000    # who's who names in watch parties (decision 0023)

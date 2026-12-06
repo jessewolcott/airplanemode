@@ -121,6 +121,10 @@ Served by FastAPI at `/admin/` (`StaticFiles(html=True)`). It has a login card a
    `available` (the box has an HDMI connector). `loadTv()` (called from `loadApps()`) writes the state:
    kiosk not installed (no `hdmi` profile) / TV Board off on the menu / showing / switched off / no TV.
    The checkbox → `PUT /api/admin/tv-out {enabled}` (reverts on error).
+   *Jellyfin on the TV* (`#jfWrap`, decision 0032): `loadJellyfin()` (from `loadTv()`) reads
+   `GET /api/tv/jellyfin` (the kiosk's TV player); hidden when that fails (no kiosk). Server, user,
+   password, highest bitrate → `PUT /api/tv/jellyfin` (the password field is cleared after);
+   *Sign out* → `DELETE`. The state line says whether it's connected, and the last error.
 
 ## Screenshots
 

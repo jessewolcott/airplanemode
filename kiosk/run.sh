@@ -5,7 +5,8 @@
 # report (TV Board's clock); Chromium restarts when it changes.
 #
 # Runs as root only to start seatd (which hands the display device to cage) and to match the
-# render device's group; cage and Chromium run as the unprivileged "kiosk" user.
+# display and sound devices' groups; cage, Chromium and the TV player (tvplayer.py: films from
+# Cinema and Jellyfin in mpv, decision 0032) run as the unprivileged "kiosk" user.
 #
 # KIOSK_BACKEND=headless (tests): no display hardware; cage draws into memory and
 # /kiosk/screenshot.sh saves what the TV would show.
@@ -22,11 +23,12 @@ started=0
 log() { echo "kiosk: $*"; }
 
 mkdir -p "$RUNTIME" && chown kiosk "$RUNTIME" && chmod 700 "$RUNTIME"
+mkdir -p /data && chown kiosk /data && chmod 700 /data
 
 if [ "$BACKEND" = drm ]; then
     # Chromium's GPU process opens the render node itself: give "kiosk" its group, whatever
     # number the host uses for it.
-    for dev in /dev/dri/renderD* /dev/dri/card*; do
+    for dev in /dev/dri/renderD* /dev/dri/card* /dev/snd/*; do
         [ -e "$dev" ] || continue
         gid=$(stat -c %g "$dev")
         grp=$(awk -F: -v g="$gid" '$3 == g { print $1 }' /etc/group)
@@ -82,7 +84,21 @@ stop() {
     pid=""
 }
 
-trap 'stop; exit 0' INT TERM
+player=""
+start_player() {
+    if [ "$BACKEND" = headless ]; then
+        extra="KIOSK_VO=wlshm KIOSK_AO=null"
+    else
+        extra=""
+    fi
+    # shellcheck disable=SC2086  # $extra is a list of NAME=value words
+    su-exec kiosk env $extra XDG_RUNTIME_DIR="$RUNTIME" HOME=/tmp DATA_DIR=/data ADMIN_URL="$ADMIN_URL" \
+        BOX_URL="$BOX_URL" KIOSK_AUDIO_DEVICE="${KIOSK_AUDIO_DEVICE:-}" python3 /kiosk/tvplayer.py &
+    player=$!
+}
+
+trap 'stop; [ -n "$player" ] && kill "$player" 2>/dev/null; exit 0' INT TERM
+start_player
 
 shown=""
 while :; do
@@ -107,6 +123,11 @@ while :; do
         log "the browser stopped (crash $fails in a row)"
         [ "$fails" -ge 5 ] && { log "waiting a minute before trying again"; sleep 60; }
         shown=""
+    fi
+    if ! kill -0 "$player" 2>/dev/null; then
+        wait "$player" 2>/dev/null
+        log "the TV player stopped; starting it again"
+        start_player
     fi
     sleep "$POLL"
 done

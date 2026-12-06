@@ -94,7 +94,7 @@ with `--cap-add NET_ADMIN`.
 | Job | Steps |
 |---|---|
 | `admin` | checkout@v7, setup-python@v7 (3.12), `pip install -r admin/requirements.txt`, `python admin/tests/test_admin.py` |
-| `kiosk` | `shellcheck kiosk/*.sh scripts/update.sh`; `docker build kiosk` (amd64; arm64 was checked once under emulation) |
+| `kiosk` | `shellcheck kiosk/*.sh scripts/update.sh`; `python kiosk/tests/test_tvplayer.py` (fake mpv, fake Jellyfin; see [tv-player.md](tv-player.md)); `docker build kiosk` (amd64; arm64 was checked once under emulation) |
 | `compose` (matrix: `nanopi-r6s`, `glinet`) | `cp hardware/<hw>.env .env`. `docker compose config --quiet` + `--services`. **Caddyfile validate** with `caddy:2.8-alpine` for the profile's `LAN_IP` *and* `127.0.0.1`. **Every portal app has a route**: for each `path` in `apps.json`, it greps `handle_path /<name>/\*` in the Caddyfile and `^  <name>:` in compose.yaml. **Pinned images have arm64**: `docker compose --profile llm config --images`, skipping `*:local`, then `docker manifest inspect` must mention `"arm64"` |
 
 CI doesn't check: `hardware/*.env` memory lines for new apps, the live OpenWrt test, the
@@ -120,18 +120,43 @@ saved networks is covered by the tests rather than the UI demo.
 ### The HDMI kiosk without a TV (decision 0031)
 
 The dev stack doesn't run the kiosk (no `hdmi` profile, no `/dev/dri`). Run it by hand on the
-stack's network with cage's headless backend, then save what the TV would show:
+stack's network with cage's headless backend, then save what the TV would show. Name the
+container `kiosk`: Caddy sends `/api/tv/*` there (restart `proxy` if it started first).
 ```sh
 docker build -t airplanemode-kiosk:local kiosk
-MSYS_NO_PATHCONV=1 docker run -d --name kiosk-test --network airplanemode --shm-size 256m   --tmpfs /tmp --tmpfs /run -e KIOSK_BACKEND=headless airplanemode-kiosk:local
+MSYS_NO_PATHCONV=1 docker run -d --name kiosk --network airplanemode --shm-size 256m \
+  --tmpfs /tmp --tmpfs /run -v kiosk-test-data:/data -e KIOSK_BACKEND=headless airplanemode-kiosk:local
 curl -X POST localhost:8080/api/mock/world -H 'Content-Type: application/json' -d '{"hdmi": true}'
 curl 'localhost:8080/api/status?tz=Asia/Tokyo'          # a "phone" reports its zone
-MSYS_NO_PATHCONV=1 docker exec kiosk-test /kiosk/screenshot.sh > tv.png
-docker logs kiosk-test     # kiosk: showing http://proxy/tv/screen?addr=... (time zone Asia/Tokyo)
-docker rm -f kiosk-test
+MSYS_NO_PATHCONV=1 docker exec kiosk /kiosk/screenshot.sh > tv.png
+docker logs kiosk          # kiosk: showing http://proxy/tv/screen?addr=... (time zone Asia/Tokyo)
+docker rm -f kiosk
 ```
 `{"hdmi": false}` stops it; a different zone restarts Chromium in it. `MSYS_NO_PATHCONV=1` only
-matters in Git Bash on Windows.
+matters in Git Bash on Windows. Restarting `admin` resets the mock HDMI port to unplugged.
+To try a new `tvplayer.py` without rebuilding: `docker cp kiosk/tvplayer.py kiosk:/kiosk/` and
+`docker exec kiosk pkill -f tvplayer.py` (run.sh starts it again within 5 s).
+
+### Films on the TV and Jellyfin
+
+With the kiosk running as above: upload an MP4 to Drop (as the admin), open it in Cinema at
+phone size, *On the TV*, then use the *Now on the TV* bar. Screenshots show mpv over the board.
+
+A real Jellyfin server next to the stack (decision 0032 was tested with 10.10.7):
+```sh
+docker run -d --name jellyfin --network airplanemode -p 8096:8096 \
+  -v jf-media:/media:ro -v jf-config:/config jellyfin/jellyfin:10.10.7
+# a test film with two audio tracks + subtitles, made with Jellyfin's own ffmpeg:
+#   docker run --rm -v jf-media:/media --entrypoint /usr/lib/jellyfin-ffmpeg/ffmpeg jellyfin/jellyfin:10.10.7 ...
+# setup wizard over HTTP: POST /Startup/Configuration, GET+POST /Startup/User {Name, Password},
+#   POST /Startup/RemoteAccess, POST /Startup/Complete; then /Library/VirtualFolders?paths=/media/...
+```
+Sign in from the admin panel's TV card with server `http://jellyfin:8096`. Then act as the
+phone app with a user token: `GET /Sessions?controllableByUserId=<user>` must list
+*AirplaneMode TV*; `POST /Sessions/<id>/Playing?playCommand=PlayNow&itemIds=<id>&startPositionTicks=...`
+plays; `/Sessions/<id>/Playing/Pause|Unpause|Stop|Seek` and `POST /Sessions/<id>/Command
+{"Name": "SetAudioStreamIndex", "Arguments": {"Index": "2"}}` are the remote. A highest
+bitrate under the film's makes Jellyfin transcode (`PlayMethod: Transcode`).
 
 ## 6. On-device checklist (`docs/testing.md`)
 

@@ -227,6 +227,22 @@
       <p class="note" id="tvState"></p>
       <label class="toggle"><input type="checkbox" id="tvOn"> Show TV Board on a plugged-in TV</label>
       <div class="msg" id="tvMsg"></div>
+      <div id="jfWrap" class="hidden" style="margin-top:16px; padding-top:12px; border-top:1px solid var(--line)">
+        <h3 style="margin:0 0 6px">Jellyfin on the TV</h3>
+        <p class="note">Sign in to your home Jellyfin server and the box shows up as <b id="jfDevice">AirplaneMode TV</b> under "Play on" in the Jellyfin apps: pick a film on your phone, it plays on the TV. The box needs a way home: the home VPN, or a server address that works from anywhere. Only Jellyfin's sign-in token is kept on the box, never the password.</p>
+        <p class="note" id="jfState"></p>
+        <form id="jfForm">
+          <div class="grid">
+            <div><label for="jfServer">Server address</label><input id="jfServer" placeholder="http://192.168.1.20:8096" maxlength="200" autocomplete="off"></div>
+            <div><label for="jfUser">User name</label><input id="jfUser" maxlength="100" autocomplete="off"></div>
+            <div><label for="jfPw">Password</label><div class="pw"><input id="jfPw" type="password" autocomplete="off"><button type="button" data-show="jfPw">show</button></div></div>
+            <div><label for="jfMbps">Highest bitrate (Mbit/s)</label><input id="jfMbps" type="number" min="1" max="100" value="8"></div>
+          </div>
+          <p class="note">Films above the bitrate (or bigger than 1080p) are converted by your server on the way, to fit the hotel's connection.</p>
+          <div class="row"><button class="btn primary" id="jfIn">Sign in</button><button class="btn danger hidden" type="button" id="jfOut">Sign out</button></div>
+          <div class="msg" id="jfMsg"></div>
+        </form>
+      </div>
     </section>
   </div>
 </main>
@@ -577,7 +593,39 @@ async function loadTv() {
     : !t.board ? "TV Board is off on the menu, so the TV stays dark. Switch it on above."
     : t.connected ? (t.show ? `A TV is plugged in (${t.outputs.join(", ")}) and showing TV Board.` : "A TV is plugged in. Switched off here, so it stays dark.")
     : "No TV plugged in.";
+  loadJellyfin().catch(() => {});
 }
+async function loadJellyfin() {
+  let j;
+  try { j = await api("GET", "/api/tv/jellyfin"); }
+  catch { $("#jfWrap").classList.add("hidden"); return; }          // no TV player on this box
+  $("#jfWrap").classList.remove("hidden");
+  $("#jfDevice").textContent = j.device;
+  const signedIn = !!j.server;
+  $("#jfState").textContent = !signedIn ? "Not signed in."
+    : j.connected ? `Signed in to ${j.server} as ${j.user}. Ready: "Play on ${j.device}" in the Jellyfin apps.`
+    : `Signed in to ${j.server} as ${j.user}, but not connected right now${j.error ? ` (${j.error})` : ""}. It keeps trying while the box is online.`;
+  if (signedIn) { $("#jfServer").value = j.server; $("#jfUser").value = j.user; $("#jfMbps").value = j.max_mbps; }
+  $("#jfOut").classList.toggle("hidden", !signedIn);
+  $("#jfIn").textContent = signedIn ? "Sign in again" : "Sign in";
+}
+$("#jfForm").addEventListener("submit", e => {
+  e.preventDefault();
+  busy($("#jfIn"), async () => {
+    try {
+      await api("PUT", "/api/tv/jellyfin", { server: $("#jfServer").value.trim(), user: $("#jfUser").value.trim(), password: $("#jfPw").value, max_mbps: Number($("#jfMbps").value) || 8 });
+      $("#jfPw").value = "";
+      msg($("#jfMsg"), "Signed in.", true);
+    } catch (err) { msg($("#jfMsg"), err.message, false); }
+    setTimeout(() => loadJellyfin().catch(() => {}), 1500);
+    await loadJellyfin().catch(() => {});
+  });
+});
+$("#jfOut").addEventListener("click", e => busy(e.target, async () => {
+  try { await api("DELETE", "/api/tv/jellyfin"); msg($("#jfMsg"), "Signed out.", true); }
+  catch (err) { msg($("#jfMsg"), err.message, false); }
+  await loadJellyfin().catch(() => {});
+}));
 $("#tvOn").addEventListener("change", async e => {
   const box = e.target; box.disabled = true;
   try { await api("PUT", "/api/admin/tv-out", { enabled: box.checked }); msg($("#tvMsg"), "", true); }

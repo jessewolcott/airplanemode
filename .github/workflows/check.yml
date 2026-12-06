@@ -66,5 +66,12 @@ jobs:
       - uses: actions/checkout@v7
       - name: Kiosk scripts pass shellcheck
         run: shellcheck kiosk/*.sh scripts/update.sh
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: TV player tests (fake mpv, fake Jellyfin)
+        run: |
+          pip install aiohttp
+          python kiosk/tests/test_tvplayer.py
       - name: Kiosk image builds
         run: docker build -t airplanemode-kiosk:ci kiosk

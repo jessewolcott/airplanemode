@@ -36,6 +36,7 @@ a real OpenWrt 24.10 in Docker. Everything else has been tested against a mock r
 | [vpn-devices-usage.md](vpn-devices-usage.md) | Home VPN (`admin/vpn.py` parser, uci layout, status), connected devices + pause rules, data use, app switches / admin session for apps. |
 | [frontends.md](frontends.md) | `portal/index.html` (landing page) and `admin/static/index.html` (admin panel): what each fetches, state logic, UI sections. |
 | [deployment.md](deployment.md) | `compose.yaml` / `compose.dev.yaml` service by service, hardware profiles and every env var, `scripts/router-setup.sh` and `scripts/update.sh` step by step, the external installer. |
+| [tv-player.md](tv-player.md) | `kiosk/tvplayer.py`: films on the HDMI TV in mpv over TV Board, the `/api/tv/*` API (Cinema's remote), the Jellyfin cast target, its tests. |
 | [apps.md](apps.md) | How apps plug in: the app contract, `portal/apps.json` fields (incl. `opens`), Caddy route, compose service, hidden apps, `/api/admin/session`. The current app roster. |
 | [testing.md](testing.md) | `admin/tests/test_admin.py` (mock), `admin/tests/test_openwrt_live.py` (real OpenWrt in Docker, root and restricted login), CI workflow, on-device checklist status. |
 | [security-and-gotchas.md](security-and-gotchas.md) | Security model and threat boundaries. Known gotchas (netifd hangs, fw4 DNAT, Caddy duplicate hosts, Windows port 8000, CRLF...). |

@@ -173,13 +173,21 @@ services:
     image: airplanemode-kiosk:local
     environment:
       ADMIN_URL: http://admin:8000    # GET /api/tv-out: is a TV plugged in, which page, which time zone
+      KIOSK_AUDIO_DEVICE: ${KIOSK_AUDIO_DEVICE:-}   # mpv's --audio-device; empty = ALSA's default (decision 0032)
     devices:
       - /dev/dri:/dev/dri
+    # Sound for films on the TV (decision 0032). A bind mount, not "devices", so a box without
+    # sound still starts; the rule lets the container use ALSA's devices (major 116).
+    volumes:
+      - /dev/snd:/dev/snd
+      - kiosk-data:/data              # the Jellyfin sign-in (token only, never the password)
+    device_cgroup_rules:
+      - "c 116:* rmw"
     tmpfs:
       - /tmp
       - /run
     shm_size: 256m
-    mem_limit: ${KIOSK_MEM:-768m}
+    mem_limit: ${KIOSK_MEM:-1g}
     restart: unless-stopped
 
   # Doom (PrBoom+ in WebAssembly): static files only, the game runs in the browser. Plays
@@ -247,6 +255,7 @@ volumes:
   cinema-data:
   quickshot-data:
   tv-data:
+  kiosk-data:
   firstaid-data:
   guide-data:
   wayfarer-data:

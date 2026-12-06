@@ -30,8 +30,11 @@ Key points:
 - `kiosk` (decision 0031) has `profiles: ["hdmi"]` (only the R6S profile turns it on), `build: ./kiosk`
   (Alpine + cage + Chromium + seatd, ~880 MB on arm64), `devices: [/dev/dri:/dev/dri]` (compose refuses
   to start anything if that's missing, hence the update.sh check), `tmpfs: [/tmp, /run]`,
-  `shm_size: 256m`, `ADMIN_URL`. No port, no volume. `kiosk/run.sh` (root) starts seatd and polls
-  `GET /api/tv-out` every `KIOSK_POLL` (5) s; cage and Chromium run as user `kiosk` (uid 10002).
+  `shm_size: 256m`, `ADMIN_URL`, `KIOSK_AUDIO_DEVICE`, volumes `/dev/snd:/dev/snd` (a bind, so a box
+  without sound still starts) + `kiosk-data:/data`, `device_cgroup_rules: ["c 116:* rmw"]` (ALSA).
+  `kiosk/run.sh` (root) starts seatd and the TV player (`tvplayer.py`, decision 0032; restarted if
+  it dies), and polls `GET /api/tv-out` every `KIOSK_POLL` (5) s; cage, Chromium, the player and
+  mpv run as user `kiosk` (uid 10002). See [tv-player.md](tv-player.md).
   `KIOSK_BACKEND=headless` = no display hardware, cage draws into memory (dev/tests; see testing.md).
 - `admin` also gets `BOX_TZ: ${TZ:-}`: the TV's time zone until a phone reports one (decision 0031).
 - All services: `restart: unless-stopped`, `mem_limit: ${<NAME>_MEM:-default}`.
@@ -65,7 +68,8 @@ here, not in separate compose files (decision 0002).
 | `LLM_CPUS` / `LLM_CACHE_RAM` | `4-7` / 256 (compose defaults: any core / 256) | n/a | llm (decision 0024) |
 | `PROXY_MEM` / `ADMIN_MEM` | 64m / 96m | 48m / 80m | |
 | `DARKLIGHT_MEM` / `DROP_MEM` / `CINEMA_MEM` / `QUICKSHOT_MEM` / `TV_MEM` / `DOOM_MEM` / `GUIDE_MEM` | 256m / 128m / 64m / 64m / 64m / 32m / 256m | n/a / 128m / 64m / 64m / 64m / 32m / n/a (no model apps) | apps |
-| `FIRSTAID_MEM` / `KIOSK_MEM` | 128m / 768m | 128m / n/a | First aid, kiosk (decision 0031: ~200-250 MB measured with a TV) |
+| `FIRSTAID_MEM` / `KIOSK_MEM` | 128m / 1g | 128m / n/a | First aid, kiosk (TV Board ~200-250 MB; with a 1080p film ~580 MB, decision 0032) |
+| `KIOSK_AUDIO_DEVICE` | (commented out: ALSA's default) | n/a | kiosk: mpv's `--audio-device` for HDMI sound |
 | `GATECHANGE_MEM` / `PASSPORT_MEM` / `WAYFARER_MEM` / `COUCH_MEM` | 64m each | 48m / 48m / 64m / n/a | apps (decision 0016) |
 | `DROP_MAX_BYTES` / `DROP_MAX_FILE` | 4g / 2g | 1g / 512m | Drop |
 | `ROUTER_BACKEND` / `ROUTER_URL` | `openwrt` / `http://host.docker.internal/ubus` | same | admin |

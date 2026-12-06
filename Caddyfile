@@ -99,6 +99,10 @@
 
 	# ---- platform: status API and admin panel (reserved paths: no app may use /api or /admin) ----
 	redir /admin /admin/
+	# the TV player in the HDMI kiosk (decision 0032): what's on the TV, the remote, Jellyfin
+	handle /api/tv/* {
+		reverse_proxy kiosk:8000
+	}
 	handle /api/* {
 		reverse_proxy admin:8000
 	}

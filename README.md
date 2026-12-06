@@ -163,6 +163,7 @@ Couch) aren't installed; the other seven are. *Not yet tested on real GL.iNet ha
 | Apps on the menu (admin switch), Drop folders + "downloads off", Cinema from Drop | automated tests; checked end to end in the browser on the dev stack |
 | Card games (Gate Change, Passport): rules, bots, tables shared over the hotspot | each app's tests (hundreds of bot games, rooms through the API); played at phone size on the dev stack, two players checked through the proxy |
 | Wayfarer, The Couch (with the shared model, and its safety check) | each app's tests; played at phone size on the dev stack. Not yet on real phones |
+| Films on the TV: Cinema's *On the TV* + remote, Jellyfin's "Play on" (TV player in the kiosk) | unit tests with fake mpv/Jellyfin; in the dev stack with a virtual screen and a real Jellyfin 10.10 server in Docker (direct stream, transcode, remote, queue). Not yet on the R6S, real phones' Jellyfin apps or a real TV |
 | TV mode: TV Board on a TV plugged into the R6S's HDMI port (kiosk), clock in the phones' time zone | admin tests; the kiosk checked in the dev stack with a virtual screen (plug, unplug, time zones). Not yet on the R6S or a real TV |
 | First aid: country guess (phone's time zone + the box's public IP), hand-checked numbers, WikiMed | app and admin tests; checked at phone size on the dev stack with the real WikiMed. Not yet with phones abroad |
 | Admin API (auth, validation, lockout guard, captive flow) | automated tests, run in CI |
@@ -283,7 +284,7 @@ compose.dev.yaml      laptop override: mock router, apps built from sibling chec
 Caddyfile             routes: / landing page, /api + /admin admin service, /<app>/ apps
 portal/               landing page + apps.json (the app menu)
 admin/                admin service: status, captive-portal check, Wi-Fi control, admin UI
-kiosk/                TV Board full screen on a TV on the R6S's HDMI port (cage + Chromium)
+kiosk/                the R6S's HDMI TV: TV Board (cage + Chromium), films from Cinema and Jellyfin (tvplayer.py + mpv)
 hardware/*.env        per-device settings (copy one to .env, then add your secrets)
 scripts/update.sh     pull, build, start, pre-download the model while online
 scripts/router-setup.sh  prepare the router: Wi-Fi-only login, DNS, Ethernet priority, hotspot name (as root)

@@ -152,6 +152,14 @@ Things only real hardware can prove. Tick them off here as they're verified.
       says *stopping*. The admin panel's *TV on the HDMI port* card shows the state and its switch
       works. Note whether Chromium uses the GPU (`chrome://gpu` is blocked: check CPU in `top`
       while the slideshow runs) and the kiosk's memory (`docker stats`). Also a 4K TV.
+- [ ] **Films on the TV (decision 0032):** from Cinema on a phone, *On the TV* starts the film on
+      the TV within a few seconds, with sound over HDMI (if not, set `KIOSK_AUDIO_DEVICE`, see
+      `hardware/nanopi-r6s.env`). The *Now on the TV* bar on a second phone pauses, seeks, changes
+      the sound/subtitle track and stops it; the board is back after *Stop*. Note CPU (`top`: mpv)
+      and the kiosk's memory for a 1080p H.264 and a 1080p HEVC file, and whether mpv's log shows
+      a hardware decoder. **Jellyfin:** sign in from the admin panel with the home VPN on; the
+      official Jellyfin app on a phone lists *AirplaneMode TV* under "Play on"; a film plays,
+      the app's remote works, and the app shows the position. Try a 4K film (should transcode).
 - [ ] **First aid:** on the R6S, WikiMed downloads during `update.sh` and First aid's memory stays
       under its limit while reading articles. Online through a hotel or phone hotspot, `GET /api/where`
       gives the right country within a minute; behind a sign-in page it stays empty, then fills in

@@ -37,7 +37,7 @@ Defined in `compose.yaml`. Only `proxy` publishes a port.
 | `guide` | `...-guide:0.1.2` | 8000 | `guide-data` (~260 MB Wikivoyage) | Offline travel guide (uses LLM) |
 | `gatechange` | `...-gatechange:0.2.0` | 8000 | (none) | Colour/number card game: rooms + long-poll + bots, in memory, on the Rooms SDK |
 | `passport` | `...-passport:0.2.0` | 8000 | (none) | Deck-builder card game, on the Rooms SDK like gatechange |
-| `kiosk` | built from `./kiosk` (tag `airplanemode-kiosk:local`) | none | (none; `tmpfs` `/tmp` + `/run`) | **Only with profile `hdmi`** (R6S). cage + Chromium showing TV Board full screen on the HDMI port; polls admin `/api/tv-out`; `devices: /dev/dri`, not privileged (decision 0031) |
+| `kiosk` | built from `./kiosk` (tag `airplanemode-kiosk:local`) | 8000 (`tvplayer.py`) | `kiosk-data` → `/data` (Jellyfin token), `/dev/snd` bind; `tmpfs` `/tmp` + `/run` | **Only with profile `hdmi`** (R6S). cage + Chromium showing TV Board on the HDMI port (polls admin `/api/tv-out`, decision 0031), and the TV player: films in mpv, `/api/tv/*`, Jellyfin cast target (decision 0032). `devices: /dev/dri`, not privileged |
 | `wayfarer` | `...-wayfarer:0.2.1` | 8000 | `wayfarer-data` (scores.json) | Trivia; question bank pre-built from the guide's ZIM and baked into the image |
 | `couch` | `...-couch:0.2.4` | 8000 | (none) | Therapist simulator (uses LLM, streams SSE); stores nothing |
 
@@ -89,7 +89,9 @@ matters, and Caddy sorts `redir` before `handle`:
    `/srv/drop/files/<id>` (the `drop-data` volume, read-only in the proxy) with `file_server`,
    copying Content-Type, Content-Disposition, CSP, nosniff and Cache-Control from Drop.
    `file_server` does Range, ETag and sendfile. Only `/files/*` values trigger it.
-3. **Platform** (`Caddyfile:91-97`): `redir /admin /admin/`. `handle /api/*` and
+3. **Platform** (`Caddyfile:100-111`): `redir /admin /admin/`. First `handle /api/tv/*` →
+   `reverse_proxy kiosk:8000` (the TV player, decision 0032; 502 on a box without the kiosk).
+   Then `handle /api/*` and
    `handle /admin/*` → `reverse_proxy admin:8000` **without** stripping, so FastAPI sees
    `/api/...` and `/admin/...`. FastAPI serves `/admin/` from `admin/static/` via
    `StaticFiles(html=True)` (`main.py:1224`).

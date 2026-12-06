@@ -9,7 +9,7 @@ their own repos (`../airplanemode-darklight`, `../airplanemode-drop`, `../airpla
 one-line installer is
 `../airplanemode-site`, live at https://airplanemode.xin (GitHub Pages, own domain; decisions
 0011, 0012, 0019).
-Start with `README.md`, then `docs/decisions/` (0001–0031). They explain *why* things are
+Start with `README.md`, then `docs/decisions/` (0001–0032). They explain *why* things are
 the way they are.
 
 ## Environment (Jesse's Windows machine)
@@ -85,6 +85,10 @@ VS Code tasks (`.vscode/tasks.json`) wrap all of the above.
 - The HDMI kiosk (`kiosk/`, decision 0031) runs only with the `hdmi` profile (R6S), gets
   `/dev/dri` and nothing else (never privileged), and does what admin's `GET /api/tv-out` says;
   Chromium's policy allows only `http://proxy`, so `proxy` is one of Caddy's own host names.
+- The TV player (`kiosk/tvplayer.py`, decision 0032) answers `/api/tv/*` (Caddy routes it before
+  `/api/*`). Phones may only play Drop's files (`/drop/api/files/<id>`, fetched from `proxy`);
+  Jellyfin keeps only its token (`kiosk-data`), never the password. Tests: `python
+  kiosk/tests/test_tvplayer.py` (needs aiohttp; CI runs it).
 - Model apps (`uses_llm` in apps.json: darklight, guide, couch) carry `profiles: ["llm"]` and
   the admin hides them without that profile, so the GL.iNet lite profile has none (decision 0017).
 - Apps: pinned image tags in `compose.yaml` (never `latest`), plus a route in `Caddyfile` and
@@ -237,6 +241,13 @@ Done and pushed (CI green):
   switch); the TV's clock uses the time zone most phones report (`/api/status?tz=`, `box_tz()`);
   `?addr=` gives TV Board the box's address. Checked in the dev stack with cage's headless
   backend (`llm/testing.md`); **untested on the R6S** (FriendlyWrt's `/dev/dri`, the GPU).
+- Films on the TV (decision 0032): the kiosk's TV player plays each title in mpv as a second
+  window over TV Board. Cinema's *On the TV* + a *Now on the TV* remote on every phone
+  (`/api/tv/state` long-poll, `/api/tv/play`, `/api/tv/control`); the box is a Jellyfin cast
+  target ("Play on"), signed in from the admin panel's TV card (token only; direct stream under
+  the admin's bitrate cap and 1080p, else Jellyfin transcodes to H.264 HLS). Tested with fake
+  mpv/Jellyfin in CI and against a real Jellyfin 10.10.7 in Docker (`llm/tv-player.md`);
+  **untested on the R6S** (HDMI sound card, GPU output, hardware decode). Released: Cinema 0.3.0.
 
 **No real hardware has been tested yet.** The R6S build is in progress. Parts:
 - NanoPi R6S 8 GB with the metal case,

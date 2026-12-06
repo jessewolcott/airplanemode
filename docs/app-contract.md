@@ -129,6 +129,10 @@ is offered as is. Doom, for example, declares `"types": ["application/x-doom-wad
 - `GET /api/home` (decision 0027): `{tracking, people: [{name, avatar}]}`, the named people whose
   phones are on the hotspot right now and who didn't opt out. Names and pictures only, never
   times or devices. TV Board shows it; don't build anything that records it.
+- `GET /api/where` (decision 0030): `{enabled, country, age_s, vpn}`, the country (ISO code) the
+  box's internet connection was last in, from its public IP, and how old that answer is. It goes
+  stale offline and is wrong through VPNs and on planes, so weigh it against the phone's own time
+  zone and say where a guess came from. First aid does.
 
 ## Adding the app to the box (in this repo)
 

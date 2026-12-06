@@ -49,6 +49,16 @@ if docker compose config --services | grep -qx guide; then
   if [ "$i" -le 240 ]; then echo "Travel Guide ready."; fi
 fi
 
+if docker compose config --services | grep -qx firstaid; then
+  echo "Waiting for First aid to download WikiMed (~175 MB, first run only)..."
+  i=0
+  until docker compose exec -T admin python -c "import json, urllib.request, sys; sys.exit(0 if json.load(urllib.request.urlopen('http://firstaid:8000/health', timeout=3)).get('content_ready') else 1)" 2>/dev/null; do
+    i=$((i + 1)); [ "$i" -gt 240 ] && { echo "WikiMed not ready after 20 minutes (First aid's numbers work without it); check: docker compose logs firstaid" >&2; break; }
+    sleep 5
+  done
+  if [ "$i" -le 240 ]; then echo "First aid ready."; fi
+fi
+
 docker image prune -f >/dev/null
 port=$(grep -E '^HTTP_PORT=' .env | cut -d= -f2)
 echo "AirplaneMode is up: http://<box-ip>:${port:-8080}/  (admin: /admin/)"

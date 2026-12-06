@@ -82,6 +82,7 @@
   .apps li:first-child { border-top: 0; }
   .apps a { color: var(--ink); font-weight: 600; } .apps li span.meta { color: var(--dim); font-size: .85rem; }
   .apps li.off a { color: var(--dim); font-weight: 400; }
+  .toggle.where { display: block; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 
   ul.saved { list-style: none; padding: 0; margin: 6px 0 0; }
   ul.saved li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: .9rem; }
@@ -216,6 +217,8 @@
       <p class="lead">Switch an app off to take it off the landing page (other apps stop offering it too). It stays installed; switch it back on any time. Apps are installed by version in the platform repo's <code>compose.yaml</code>; run <code>scripts/update.sh</code> while online to change them.</p>
       <ul class="apps" id="apps"></ul>
       <div class="msg" id="appsMsg"></div>
+      <label class="toggle where"><input type="checkbox" id="whereOn"> Guess the country from the internet connection</label>
+      <p class="note" id="whereNote">First aid uses it, with each phone's time zone, to show the right emergency numbers. While online, the box asks Cloudflare (1.1.1.1) which country its public IP is in; that tells Cloudflare nothing a website wouldn't see. Never while the home VPN is on.</p>
     </section>
   </div>
 </main>
@@ -539,7 +542,23 @@ async function loadApps() {
       <span><a href="${esc(a.path)}">${esc(a.name)}</a> <span class="meta">· ${esc(a.path)}${a.uses_llm ? " · uses the model" : ""}${a.enabled ? "" : " · hidden"}</span></span>
       <label class="toggle"><input type="checkbox" data-app="${esc(a.id)}" ${a.enabled ? "checked" : ""}> On the menu</label>
     </li>`).join("") || "<li class='note'>No apps installed.</li>";
+  loadWhere().catch(() => {});
 }
+const WHERE_NOTE = $("#whereNote").textContent;
+function countryName(code) { try { return new Intl.DisplayNames(["en"], { type: "region" }).of(code); } catch { return code; } }
+async function loadWhere() {
+  const w = await api("GET", "/api/where");
+  $("#whereOn").checked = w.enabled;
+  const last = !w.enabled ? "" : w.country ? `Last answer: ${countryName(w.country)}, ${since(Date.now() / 1000 - w.age_s)}${w.vpn ? " (paused while the home VPN is on)" : ""}. ` : "No answer yet: it asks the next time the box is online. ";
+  $("#whereNote").textContent = last + WHERE_NOTE;
+}
+$("#whereOn").addEventListener("change", async e => {
+  const box = e.target; box.disabled = true;
+  try { await api("PUT", "/api/admin/where", { enabled: box.checked }); msg($("#appsMsg"), "", true); }
+  catch (err) { box.checked = !box.checked; msg($("#appsMsg"), err.message, false); }
+  box.disabled = false;
+  loadWhere().catch(() => {});
+});
 $("#apps").addEventListener("change", async e => {
   const box = e.target.closest("[data-app]"); if (!box) return;
   box.disabled = true;

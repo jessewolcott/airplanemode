@@ -38,6 +38,10 @@ services:
     image: airplanemode-tv:dev
     build: ../airplanemode-tv
 
+  firstaid:
+    image: airplanemode-firstaid:dev
+    build: ../airplanemode-firstaid
+
   doom:
     image: airplanemode-doom:dev
     build: ../airplanemode-doom

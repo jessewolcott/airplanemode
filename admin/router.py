@@ -578,6 +578,7 @@ class MockRouter:
     name = "mock"
     # what router-setup.sh would name the hotspots on a box whose LAN MAC ends in 3f:a2:c1
     default_ssid = "airplane.mode-3FA2C1"
+    country = "PT"     # where the pretend public IP is (decision 0030); /api/mock/world {"country"}
 
     NEARBY = [
         {"ssid": "Harbor_Hotel_Guest", "bssid": "aa:00:00:00:00:01", "channel": 6, "signal": -48,

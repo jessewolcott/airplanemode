@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="First aid">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1c2129"/>
+      <stop offset="1" stop-color="#0d0f12"/>
+    </linearGradient>
+    <linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="0" y1="110" x2="0" y2="400">
+      <stop offset="0" stop-color="#ffb0a8"/>
+      <stop offset="1" stop-color="#ff6b5e"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect x="6" y="6" width="500" height="500" rx="106" fill="none" stroke="#2b313b" stroke-width="4"/>
+  <!-- a rounded cross, with a phone handset in its centre: first aid and the number to call -->
+  <path d="M206 110h100a16 16 0 0 1 16 16v80h80a16 16 0 0 1 16 16v100a16 16 0 0 1-16 16h-80v80a16 16 0 0 1-16 16H206a16 16 0 0 1-16-16v-80h-80a16 16 0 0 1-16-16V222a16 16 0 0 1 16-16h80v-80a16 16 0 0 1 16-16z" fill="url(#ink)"/>
+  <path d="M232 226c-6 0-12 6-10 14 6 26 24 44 50 50 8 2 14-4 14-10v-12l-20-8-8 10c-10-5-17-12-22-22l10-8-8-20z" fill="#2a0f0c"/>
+</svg>

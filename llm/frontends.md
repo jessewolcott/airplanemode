@@ -112,7 +112,10 @@ Served by FastAPI at `/admin/` (`StaticFiles(html=True)`). It has a login card a
    (`newPassword()`: 12 chars, no look-alikes, `xxxx-xxxx-xxxx`, like router-setup.sh) buttons
    only fill the form (decision 0028). Save → `PUT /api/admin/hotspots/<id>`. Remove → `DELETE`. *Add a hotspot* → `POST`.
 6. **Apps on the menu**: `GET /api/admin/apps`. A checkbox per app → `PUT /api/admin/apps/<id>`
-   (reverts on error). Hidden apps are greyed out.
+   (reverts on error). Hidden apps are greyed out. Below the list, *Guess the country from the
+   internet connection* (`#whereOn`, decision 0030): `loadWhere()` (called from `loadApps()`) reads
+   `GET /api/where` and prefixes the note with "Last answer: Portugal, 7 s ago" (name from
+   `Intl.DisplayNames`, age from `since()`); the box → `PUT /api/admin/where {enabled}`.
 
 ## Screenshots
 

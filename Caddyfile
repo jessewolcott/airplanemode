@@ -62,6 +62,11 @@
 		reverse_proxy tv:8000
 	}
 
+	redir /firstaid /firstaid/
+	handle_path /firstaid/* {
+		reverse_proxy firstaid:8000
+	}
+
 	redir /doom /doom/
 	handle_path /doom/* {
 		reverse_proxy doom:8000

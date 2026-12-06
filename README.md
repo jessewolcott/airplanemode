@@ -52,6 +52,8 @@ profiles and design docs. Each app lives in its own repo and plugs in as a conta
 | [airplanemode-passport](https://github.com/jessewolcott/airplanemode-passport) | *Passport*: a travel deck-building card game for 2–4, with friends on the hotspot or bots |
 | [airplanemode-wayfarer](https://github.com/jessewolcott/airplanemode-wayfarer) | *Wayfarer*: travel trivia generated from Wikivoyage, with a daily round and high scores |
 | [airplanemode-couch](https://github.com/jessewolcott/airplanemode-couch) | *The Couch*: a therapist simulator (six therapists, from an Empath to a playful Narcissist) voiced by the on-board model |
+| [airplanemode-tv](https://github.com/jessewolcott/airplanemode-tv) | *TV Board*: a screen for the room with who's home, notes and reservations from phones, and a photo slideshow from Drop |
+| [airplanemode-firstaid](https://github.com/jessewolcott/airplanemode-firstaid) | *First aid*: emergency numbers, embassies and phrases for the country you're in (checked by hand, no model), plus WikiMed offline |
 | [airplanemode-site](https://github.com/jessewolcott/airplanemode-site) | the homepage and one-line installer, live at [airplanemode.xin](https://airplanemode.xin) |
 
 More app ideas (offline maps, a translator, a trip kit, a party quiz…) are in
@@ -161,6 +163,7 @@ Couch) aren't installed; the other seven are. *Not yet tested on real GL.iNet ha
 | Apps on the menu (admin switch), Drop folders + "downloads off", Cinema from Drop | automated tests; checked end to end in the browser on the dev stack |
 | Card games (Gate Change, Passport): rules, bots, tables shared over the hotspot | each app's tests (hundreds of bot games, rooms through the API); played at phone size on the dev stack, two players checked through the proxy |
 | Wayfarer, The Couch (with the shared model, and its safety check) | each app's tests; played at phone size on the dev stack. Not yet on real phones |
+| First aid: country guess (phone's time zone + the box's public IP), hand-checked numbers, WikiMed | app and admin tests; checked at phone size on the dev stack with the real WikiMed. Not yet with phones abroad |
 | Admin API (auth, validation, lockout guard, captive flow) | automated tests, run in CI |
 | Router control (join, MAC clone, firewall, hotspots) | tested against a real OpenWrt 24.10 API in Docker (`admin/tests/test_openwrt_live.py`) |
 | Limited router login (`scripts/router-setup.sh`) | tested on real OpenWrt 24.10: every admin feature works, and 8 out-of-scope calls are refused |

@@ -145,6 +145,11 @@ Things only real hardware can prove. Tick them off here as they're verified.
       if it has one): readable from across the room, nothing cut off by overscan, the slideshow
       smooth, the screen doesn't sleep. Two named phones show under *Home*; one leaving the
       hotspot drops off within a minute; unticking *Show me on the TV* hides it.
+- [ ] **First aid:** on the R6S, WikiMed downloads during `update.sh` and First aid's memory stays
+      under its limit while reading articles. Online through a hotel or phone hotspot, `GET /api/where`
+      gives the right country within a minute; behind a sign-in page it stays empty, then fills in
+      after signing in; with the home VPN on it doesn't change. Abroad with real phones: the page
+      shows the country you're in from the phone's time zone; the call buttons open the dialler.
 - [ ] **Sync Watch:** four to six phones in one Cinema watch party on the same film over the
       hotspot. They stay within about a tenth of a second (listen with earbuds side by side);
       pause and skip from any phone; up next moves everyone. Note whether the R6S keeps every

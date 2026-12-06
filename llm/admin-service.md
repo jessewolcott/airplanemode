@@ -5,30 +5,32 @@ A single FastAPI app (~1000 lines) plus two helper modules:
 - `admin/vpn.py`: WireGuard config parser. See [vpn-devices-usage.md](vpn-devices-usage.md).
 - `admin/static/index.html`: the admin panel. See [frontends.md](frontends.md).
 
-The module docstring (`main.py:1-48`) lists the endpoints.
+The module docstring (`main.py:1-52`) lists the endpoints.
 
 ## Layout of `main.py`
 
 | Lines | Part |
 |---|---|
-| 73-107 | Config from env vars; the known-networks list (`load_known`, `KNOWN`, `known_for`, decision 0029) |
-| 109-116 | `httpx.AsyncClient` + router backend selection |
-| 121 | `router_lock = asyncio.Lock()` |
-| 124-133 | `lifespan`: starts the supervisor task, flushes usage on shutdown. `FastAPI(docs_url=None, redoc_url=None, openapi_url=None)`, so there's no Swagger |
-| 136-138 | `RouterError` → HTTP 400 `{"detail": msg}` |
-| 141-208 | `Store`: `networks.json` |
-| 211-335 | `Supervisor` (see [supervisor.md](supervisor.md)) |
-| 338-399 | Lost & found: `Presence` + `_supervise_forever` (decision 0025) |
-| 402-467 | Status cache, `probe()`, `vpn_summary()`, `GET /api/status` |
-| 470-521 | Sessions, login/logout, `require_admin`, `/api/admin/session` |
-| 524-579 | App menu: `/api/apps`, `/api/admin/apps`, `PUT /api/admin/apps/{id}` |
-| 582-727 | Who's who: `/api/me` (decision 0021), `GET /api/home` (decision 0027) |
-| 730-869 | Wi-Fi: wifi overview, scan (known labels), known auto-join switch, upstream join/leave, autojoin, forget, hotspots |
-| 872-919 | Devices + pause + lost & found list |
-| 922-936 | Data use |
-| 939-976 | Home VPN |
-| 979-1016 | Mock-only endpoints (`ROUTER_BACKEND=mock`) |
-| 1019 | `app.mount("/admin", StaticFiles(directory=static, html=True))` |
+| 77-114 | Config from env vars (incl. `GEO_URL`, `GEO_EVERY`, `GEO_RETRY`, decision 0030); the known-networks list (`load_known`, `KNOWN`, `known_for`, decision 0029) |
+| 116-122 | `httpx.AsyncClient` + router backend selection |
+| 128 | `router_lock = asyncio.Lock()` |
+| 131-140 | `lifespan`: starts the supervisor task, flushes usage on shutdown. `FastAPI(docs_url=None, redoc_url=None, openapi_url=None)`, so there's no Swagger |
+| 143-145 | `RouterError` → HTTP 400 `{"detail": msg}` |
+| 148-215 | `Store`: `networks.json` |
+| 218-342 | `Supervisor` (see [supervisor.md](supervisor.md)) |
+| 345-392 | Lost & found: `Presence` (decision 0025) |
+| 395-452 | Where the box is: `parse_trace`, `Locator` (decision 0030; see [supervisor.md](supervisor.md#country-of-the-public-ip-locator)) |
+| 455-470 | `_supervise_forever`: supervisor tick, then presence, then locator |
+| 473-538 | Status cache, `probe()`, `vpn_summary()`, `GET /api/status` |
+| 541-592 | Sessions, login/logout, `require_admin`, `/api/admin/session` |
+| 595-650 | App menu: `/api/apps`, `/api/admin/apps`, `PUT /api/admin/apps/{id}` |
+| 653-822 | Who's who: `/api/me` (decision 0021), `GET /api/home` (decision 0027); `GET /api/where` and `PUT /api/admin/where` (decision 0030) |
+| 825-964 | Wi-Fi: wifi overview, scan (known labels), known auto-join switch, upstream join/leave, autojoin, forget, hotspots |
+| 967-1014 | Devices + pause + lost & found list |
+| 1017-1031 | Data use |
+| 1034-1071 | Home VPN |
+| 1074-1117 | Mock-only endpoints (`ROUTER_BACKEND=mock`) |
+| 1120 | `app.mount("/admin", StaticFiles(directory=static, html=True))` |
 
 ## Configuration (env vars read by `main.py`)
 
@@ -40,6 +42,7 @@ The module docstring (`main.py:1-48`) lists the endpoints.
 | `ROUTER_PASSWORD` | empty | Empty means every router call raises "ROUTER_PASSWORD isn't set" |
 | `ADMIN_PASSWORD` | empty | Empty means login returns **503** ("Admin is disabled") |
 | `KNOWN_NETWORKS` | `admin/known_networks.json` | The known public networks list (decision 0029). Unreadable → empty list, warning logged |
+| `GEO_URL` | `https://1.1.1.1/cdn-cgi/trace` | Where `Locator` asks for the public IP's country (decision 0030). Must answer with a `loc=XX` line |
 | `DEFAULT_SSID` | empty | `airplane.mode-XXXXXX`, written to `.env` by router-setup.sh (decision 0028). Returned as `default_ssid` by `GET /api/admin/wifi`; empty falls back to the backend's `default_ssid` (mock only) |
 | `LAN_IP` | `192.168.2.1` in code (compose passes `${LAN_IP:-127.0.0.1}`) | DNAT target for the offline popup |
 | `HTTP_PORT` | `8080` | DNAT target port |
@@ -62,7 +65,7 @@ The supervisor and HTTP handlers share **one** ubus session (`OpenWrtRouter.sid`
 `uci apply` applies *everything staged in that session*, so two interleaved changes could
 apply each other half-done. Every handler that changes the router does
 `async with router_lock:`, and `Supervisor.tick()` holds it for the whole tick
-(`main.py:300-302`). Handlers that only touch the local `Store` (autojoin, forget, app
+(`main.py:307-309`). Handlers that only touch the local `Store` (autojoin, forget, app
 switches, usage reset) don't take it. Read-only handlers (wifi overview, scan, devices
 list, vpn summary, status) don't take it either. `test_router_changes_are_serialized` checks
 the ordering.
@@ -72,7 +75,7 @@ its tick.
 
 ## Store (`networks.json`)
 
-`Store(DATA_DIR / "networks.json")` (`main.py:142-208`). It's loaded at import time. A missing
+`Store(DATA_DIR / "networks.json")` (`main.py:149-215`). It's loaded at import time. A missing
 file is fine, and a corrupt file logs a warning and starts with defaults. `save()` writes
 `networks.tmp` with `indent=1`, `chmod 600`, then atomically replaces the real file. OS errors
 are logged, never raised.
@@ -88,7 +91,9 @@ are logged, never raised.
     "CoffeeCorner": {"rx": 123, "tx": 45, "first": 1763700000.0, "last": 1763703600.0}
   },
   "hidden_apps": ["cinema"],  // app ids switched off in the admin panel (sorted)
-  "known_autojoin": ["hilton"] // known-network ids auto-join may use (decision 0029, sorted)
+  "known_autojoin": ["hilton"], // known-network ids auto-join may use (decision 0029, sorted)
+  "where": {"country": "PT", "at": 1763700000.0},  // public IP's country + when (decision 0030)
+  "where_off": false       // the admin turned the country lookup off
 }
 ```
 
@@ -102,14 +107,14 @@ are logged, never raised.
 
 ## Authentication
 
-- Sessions are an in-memory dict `token → expiry` (`_sessions`, `main.py:472`). A token is
+- Sessions are an in-memory dict `token → expiry` (`_sessions`, `main.py:543`). A token is
   `secrets.token_urlsafe(32)` and lasts 12 h.
 - `POST /api/admin/login {password}`: 503 if `ADMIN_PASSWORD` is unset. It compares with
   `hmac.compare_digest` inside `_login_lock`, so only one check runs at a time, and a wrong
   password sleeps 1.5 s while holding the lock. Guessing can't be parallelised that way. Expired
   sessions are pruned. The response sets cookie `am_admin` with `HttpOnly`, `SameSite=Strict`,
   `Max-Age=43200`, `Path=/`. A wrong password gives 401 "Wrong password.".
-- `require_admin(request)` (`main.py:498`) is a dependency on every admin route:
+- `require_admin(request)` (`main.py:569`) is a dependency on every admin route:
   - a missing or expired cookie gives **401** "Please sign in." (and drops the token);
   - a non-GET request without the header `X-AirplaneMode: 1` gives **403** "Missing request header."
     That's the CSRF defence: cross-site form posts can't set custom headers.
@@ -133,6 +138,7 @@ Pydantic body errors are 422 (the panel shows "Check the fields and try again.")
 | `PUT /api/me` | `{name, avatar, on_tv?}`, header `X-AirplaneMode: 1` | `check_name` (whitespace folded, 1–20 chars, no control chars), avatar must be in `AVATARS`. `on_tv` omitted = keep (new people: true). 403 without the header, 400 on bad input |
 | `GET /api/home` | none | Who's home for TV Board (decision 0027): `{tracking, people: [{name, avatar}]}`, people linked by `mac:` to a device that `Presence` saw here on the last sample, with `on_tv` not false, deduped, sorted by name. `tracking: false` (and no people) until a station sample worked. Never times or MACs |
 | `DELETE /api/me` | header `X-AirplaneMode: 1` | Forgets the person and every link to them |
+| `GET /api/where` | none | Decision 0030: `{enabled, country, age_s, vpn}` from `store.data["where"]` (country `null` when off or never looked up; `age_s` = seconds since the lookup) and `locator.vpn` (a full-tunnel home VPN was on at the last check). First aid weighs it against the phone's time zone |
 
 ### Who's who (`main.py`, section after the app menu)
 
@@ -153,6 +159,7 @@ Pydantic body errors are 422 (the panel shows "Check the fields and try again.")
 |---|---|---|
 | `GET /api/admin/apps` | none | `{"apps": [{...entry, "enabled": bool}]}` |
 | `PUT /api/admin/apps/{app_id}` | `{enabled: bool}` | 404 if the id isn't in `apps.json`. Adds/removes the id in `store.data["hidden_apps"]` and saves. No router involvement, no lock. |
+| `PUT /api/admin/where` | `{enabled: bool}` | Decision 0030: sets `where_off = not enabled`; off also drops `store.data["where"]`. Resets `locator.next_at` (on = look at the next tick), saves, returns what `GET /api/where` would |
 
 ### Admin: Wi-Fi
 
@@ -186,13 +193,13 @@ Pydantic body errors are 422 (the panel shows "Check the fields and try again.")
 | `POST /api/admin/vpn/enabled` | `{enabled}` | Under the lock: `set_vpn_enabled`. 400 "No home VPN is set up yet." if none |
 | `DELETE /api/admin/vpn` | none | Under the lock: `remove_vpn()` |
 
-### Mock-only (`ROUTER_BACKEND=mock`, `main.py:980-1016`), no auth
+### Mock-only (`ROUTER_BACKEND=mock`, `main.py:1075-1117`), no auth
 
 | Method + path | Does |
 |---|---|
 | `GET /api/mock/portal` | HTML "Harbor Hotel" pretend sign-in page (a checkbox and a Connect button) |
 | `POST /api/mock/portal` | `router.clear_portal()` (marks the current SSID signed in), bust, `303 → /?signed-in=1` (the landing page then refreshes the status) |
-| `POST /api/mock/world` | `{ethernet?: bool, in_range?: [ssid]}`: simulates travel, runs one `supervisor.tick()` immediately, returns `{ethernet, in_range, offline_popup, tick}` |
+| `POST /api/mock/world` | `{ethernet?: bool, in_range?: [ssid], away?: [name or mac], country?: "JP"}`: simulates travel (`country` = where the pretend public IP is, default `PT`), runs one `supervisor.tick()`, `presence.track()` and `locator.check()` immediately, returns `{ethernet, in_range, away, offline_popup, tick, country}` |
 
 In mock mode `probe()` returns `router.internet()` and `login_url="/api/mock/portal"` when captive.
 

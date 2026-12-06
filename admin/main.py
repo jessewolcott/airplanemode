@@ -29,6 +29,9 @@ Admin (password, cookie session):
   DELETE /api/admin/devices/history                         (clear lost & found)
   GET  /api/home                                            (who's home, for the TV board: named people
                                                              on the hotspot now who didn't opt out)
+  GET  /api/where                                           (public: the country the box's internet connection
+                                                             was last in, from its public IP; decision 0030)
+  PUT  /api/admin/where {enabled}                           (turn that lookup on or off)
   POST /api/admin/devices/{mac}/pause {paused}              (internet off for one device; box apps still work)
   GET  /api/admin/usage       data used per uplink network, and on the current one
   DELETE /api/admin/usage
@@ -45,6 +48,7 @@ UI:
 Background supervisor (every SUPERVISE_INTERVAL seconds):
   - no uplink at all (no Ethernet, no Wi-Fi link) -> join the strongest saved network in range
   - no uplink for a while -> turn on the offline popup; any uplink -> turn it off immediately
+  - online -> note which country the public IP is in (GEO_URL, every 30 min; not through the home VPN)
 """
 import asyncio
 import hmac
@@ -83,6 +87,9 @@ JOIN_GRACE = float(os.getenv("JOIN_GRACE", "45"))        # seconds to wait for a
 PORTAL_AFTER = int(os.getenv("PORTAL_AFTER_TICKS", "2"))  # ticks with no uplink before the popup turns on
 MAX_TRIES = 2                                              # failed joins before skipping a network
 RETRY_AFTER = 600                                          # ...for this many seconds
+GEO_URL = os.getenv("GEO_URL", "https://1.1.1.1/cdn-cgi/trace")   # country of the public IP (decision 0030)
+GEO_EVERY = 1800                                           # seconds between lookups that worked
+GEO_RETRY = 300                                            # ...and after one that didn't (sign-in page, offline)
 
 
 def load_known(path):
@@ -385,6 +392,66 @@ class Presence:
 presence = Presence()
 
 
+# ---------------- where the box is: country of the public IP (decision 0030) ----------------
+def parse_trace(text):
+    """The country code from Cloudflare's trace page ("loc=FR"), or None. A hotel sign-in page
+    or anything else that isn't the trace page gives None."""
+    m = re.search(r"^loc=([A-Z]{2})\s*$", text or "", re.M)
+    return m.group(1) if m and m.group(1) not in ("XX", "T1") else None
+
+
+class Locator:
+    """Remembers which country the box's internet connection is in, for First aid's emergency
+    numbers. One small request while online: every GEO_EVERY seconds, at once after the uplink
+    comes back (a new country after a flight), never while a full home-VPN tunnel is on (the IP
+    would be home's). The last answer is kept with its time, so it still helps once offline.
+    The admin can turn it off; it only ever sends what every website sees, the box's IP."""
+
+    def __init__(self):
+        self.next_at = 0.0
+        self.was_linked = False
+        self.vpn = False
+
+    async def check(self, linked, now=None):
+        now = time.monotonic() if now is None else now
+        came_back, self.was_linked = linked and not self.was_linked, bool(linked)
+        if came_back:
+            self.next_at = 0.0
+        if store.data.get("where_off") or not linked or now < self.next_at:
+            return None
+        try:
+            cfg = await router.vpn_config()
+        except RouterError:
+            cfg = None
+        self.vpn = bool(cfg and cfg.get("enabled") and full_tunnel(cfg["allowed_ips"]))
+        if self.vpn:
+            self.next_at = now + GEO_RETRY
+            return None
+        code = await self.lookup()
+        self.next_at = now + (GEO_EVERY if code else GEO_RETRY)
+        if code:
+            before = store.data.get("where") or {}
+            store.data["where"] = {"country": code, "at": time.time()}
+            if before.get("country") != code:
+                log.info("the internet connection is in %s", code)
+                store.save()
+            else:
+                store._dirty = True
+        return code
+
+    async def lookup(self):
+        if BACKEND == "mock":
+            return getattr(router, "country", None)
+        try:
+            r = await client.get(GEO_URL, follow_redirects=False, timeout=5)
+        except Exception:
+            return None
+        return parse_trace(r.text) if r.status_code == 200 else None
+
+
+locator = Locator()
+
+
 async def _supervise_forever():
     await asyncio.sleep(3)
     while True:
@@ -396,6 +463,10 @@ async def _supervise_forever():
             await presence.track()
         except Exception as e:
             log.warning("lost & found failed: %s", e)
+        try:
+            await locator.check(supervisor.last.get("linked"))
+        except Exception as e:
+            log.warning("country lookup failed: %s", e)
         await asyncio.sleep(SUPERVISE_INTERVAL)
 
 
@@ -722,6 +793,30 @@ async def home():
     return {"tracking": True, "people": sorted(out.values(), key=lambda p: p["name"].casefold())}
 
 
+class Where(BaseModel):
+    enabled: bool
+
+
+@app.get("/api/where")
+async def where():
+    """Public (decision 0030): the country the box's internet connection was last in. Apps
+    (First aid) weigh it against the phone's own time zone; it goes stale while offline."""
+    on = not store.data.get("where_off")
+    w = store.data.get("where") if on else None
+    return {"enabled": on, "country": w["country"] if w else None,
+            "age_s": max(0, int(time.time() - w["at"])) if w else None, "vpn": locator.vpn}
+
+
+@app.put("/api/admin/where")
+async def set_where(body: Where, _=Depends(require_admin)):
+    store.data["where_off"] = not body.enabled
+    if not body.enabled:
+        store.data.pop("where", None)
+    locator.next_at = 0.0
+    store.save()
+    return await where()
+
+
 def person_for_mac(mac):
     p = store.data.get("people", {}).get(store.data.get("who_links", {}).get(f"mac:{mac}", ""))
     return {"name": p["name"], "avatar": p["avatar"]} if p else None
@@ -998,6 +1093,7 @@ if BACKEND == "mock":
         ethernet: bool | None = None
         in_range: list[str] | None = None
         away: list[str] | None = None   # device names or MACs that left the hotspot
+        country: str | None = None      # where the public IP is (decision 0030), e.g. "JP"
 
     @app.post("/api/mock/world")
     async def mock_world(body: MockWorld):
@@ -1009,11 +1105,16 @@ if BACKEND == "mock":
             router.in_range = set(body.in_range)
         if body.away is not None:
             router.away = {d["mac"] for d in router.devices_list if d["mac"] in body.away or d["name"] in body.away}
+        if body.country is not None:
+            router.country = body.country.upper()[:2] or None
+            locator.next_at = 0.0
         result = await supervisor.tick()
         await presence.track()
+        await locator.check(supervisor.last.get("linked"))
         _bust()
         return {"ethernet": router.ethernet, "in_range": sorted(router.in_range),
-                "away": sorted(router.away), "offline_popup": router.portal_on, "tick": result}
+                "away": sorted(router.away), "offline_popup": router.portal_on, "tick": result,
+                "country": router.country}
 
 
 app.mount("/admin", StaticFiles(directory=HERE / "static", html=True), name="admin")

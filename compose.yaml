@@ -152,6 +152,17 @@ services:
     mem_limit: ${TV_MEM:-64m}
     restart: unless-stopped
 
+  # First aid: emergency numbers, embassies and phrases for the country you're in (checked by
+  # hand), plus WikiMed to read offline. No model, on purpose (decision 0030).
+  firstaid:
+    image: ghcr.io/jessewolcott/airplanemode-firstaid:0.1.0
+    environment:
+      ADMIN_URL: http://admin:8000    # GET /api/where: the country of the box's public IP
+    volumes:
+      - firstaid-data:/data         # WikiMed (~175 MB)
+    mem_limit: ${FIRSTAID_MEM:-128m}
+    restart: unless-stopped
+
   # Doom (PrBoom+ in WebAssembly): static files only, the game runs in the browser. Plays
   # Freedoom, the Layover episode, and .wad files from Drop.
   doom:
@@ -217,5 +228,6 @@ volumes:
   cinema-data:
   quickshot-data:
   tv-data:
+  firstaid-data:
   guide-data:
   wayfarer-data:

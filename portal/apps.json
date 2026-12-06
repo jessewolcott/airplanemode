@@ -63,6 +63,17 @@
     "icon": "/icons/tv.svg"
   },
   {
+    "id": "firstaid",
+    "name": "First aid",
+    "description": "Emergency numbers, embassies and phrases for the country you're in, checked by hand, and WikiMed's medical articles to read offline.",
+    "path": "/firstaid/",
+    "monogram": "+",
+    "color": "#ff6b5e",
+    "category": "Tools",
+    "uses_llm": false,
+    "icon": "/icons/firstaid.svg"
+  },
+  {
     "id": "doom",
     "name": "Doom",
     "description": "The classic shooter, running on your device with touch controls. Freedoom, the Layover airport episode, or your own WADs from Drop.",

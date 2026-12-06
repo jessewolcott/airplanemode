@@ -589,6 +589,56 @@ def test_model_apps_only_with_the_model():
         main.APPS_FILE = Path("/nonexistent/apps.json")
 
 
+def test_where():
+    """Decision 0030: the country of the box's public IP, looked up while online, skipped while a
+    full home-VPN tunnel is on, kept once offline, switchable off by the admin."""
+    reset_world()
+    r, loc = main.router, main.locator
+    assert main.parse_trace("fl=123\nip=203.0.113.9\nloc=FR\ntls=TLSv1.3\n") == "FR"
+    for bad in ["", "<html>Sign in to Harbor Hotel</html>", "loc=XX\n", "loc=T1\n", "loc=fra\n"]:
+        assert main.parse_trace(bad) is None, bad
+    main.store.data.pop("where", None)
+    loc.__init__()
+    assert asyncio.run(loc.check(False, now=0)) is None                 # no uplink: no lookup
+    assert ok(c.get("/api/where"))["country"] is None
+    r.country = "JP"
+    assert asyncio.run(loc.check(True, now=1)) == "JP"
+    w = ok(c.get("/api/where"))
+    assert w["enabled"] and w["country"] == "JP" and w["age_s"] < 5 and w["vpn"] is False, w
+    r.country = "FR"
+    assert asyncio.run(loc.check(True, now=60)) is None                 # not due yet (every 30 min)
+    assert asyncio.run(loc.check(False, now=120)) is None               # offline: the answer is kept
+    assert ok(c.get("/api/where"))["country"] == "JP"
+    assert asyncio.run(loc.check(True, now=180)) == "FR"                # uplink back: look again at once
+    # a full home-VPN tunnel: the IP would be home's, so don't look; keep the last answer
+    ok(c.put("/api/admin/vpn", headers=H, json={"config": WG_CONF}))
+    loc.next_at, r.country = 0.0, "US"
+    assert asyncio.run(loc.check(True, now=4000)) is None
+    w = ok(c.get("/api/where"))
+    assert w["country"] == "FR" and w["vpn"] is True, w
+    ok(c.delete("/api/admin/vpn", headers=H))
+    # the admin's switch: off forgets the answer and stops looking
+    w = ok(c.put("/api/admin/where", headers=H, json={"enabled": False}))
+    assert w == {"enabled": False, "country": None, "age_s": None, "vpn": True}, w
+    assert asyncio.run(loc.check(True, now=9000)) is None and "where" not in main.store.data
+    ok(c.put("/api/admin/where", headers=H, json={"enabled": True}))
+    loc.vpn = False
+    assert asyncio.run(loc.check(True, now=9001)) == "US"
+    r.country = "PT"
+    reset_world()
+
+
+def test_panel_script_names_are_unique():
+    """A top-level name declared twice in the panel's script is a SyntaxError that stops the whole
+    panel (it happened once: a second ago()). Browsers aren't run in CI, so check the names here."""
+    import re
+    page = (Path(main.HERE) / "static" / "index.html").read_text(encoding="utf-8")
+    script = page.split("<script>", 1)[1].split("</script>", 1)[0]
+    names = re.findall(r"^(?:async function|function|const|let|class)\s+([A-Za-z_$][\w$]*)", script, re.M)
+    dupes = sorted({n for n in names if names.count(n) > 1})
+    assert len(names) > 20 and not dupes, dupes
+
+
 def test_logout():
     ok(c.post("/api/admin/logout", headers=H))
     assert c.get("/api/admin/wifi").status_code == 401

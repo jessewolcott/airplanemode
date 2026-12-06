@@ -35,3 +35,4 @@ rewriting history.
 | [0027](0027-tv-board.md) | TV Board: who's home, notes, reservations and a photo slideshow on any screen |
 | [0028](0028-default-hotspot-name.md) | Hotspots start as `airplane.mode-XXXXXX` with a generated password |
 | [0029](0029-known-networks.md) | Known public networks: labelled in scans, one-tap join, auto-join only when ticked |
+| [0030](0030-first-aid.md) | First aid: hand-checked emergency data, no model; the country from the phone's time zone and the box's public IP |

@@ -1,12 +1,13 @@
 # Supervisor, captive-portal probing and the offline popup
 
-Decision 0009 (supervisor) and 0007 (captive portal). Code: `admin/main.py:211-467`.
+Decision 0009 (supervisor) and 0007 (captive portal). Code: `admin/main.py:218-538`.
 
 ## The loop
 
-`lifespan` starts `_supervise_forever()` unless `SUPERVISE_INTERVAL <= 0` (`main.py:126`).
-It sleeps 3 s, then repeats forever: `await supervisor.tick()`, catch and log any exception,
-sleep `SUPERVISE_INTERVAL` (30 s in production, 5 s in dev). Ticks are therefore at least 30 s
+`lifespan` starts `_supervise_forever()` unless `SUPERVISE_INTERVAL <= 0` (`main.py:133`).
+It sleeps 3 s, then repeats forever: `await supervisor.tick()`, then `presence.track()` (lost
+& found) and `locator.check(supervisor.last["linked"])` (country of the public IP), each in its
+own try/except that logs, then sleep `SUPERVISE_INTERVAL` (30 s in production, 5 s in dev). Ticks are therefore at least 30 s
 apart plus however long the tick takes.
 
 `tick(now=None)` takes `router_lock` for the whole tick, then `_tick(now)`. `now` defaults
@@ -24,7 +25,7 @@ to `time.monotonic()`. The tests pass fake times (`tick(0)`, `tick(30)`, ...).
 | `counters` | Last byte counters per uplink (`ethernet`/`wifi`) |
 | `session` | Data used on the current primary uplink: `{name, rx, tx, since}` |
 
-## One tick (`_tick`, `main.py:304-332`)
+## One tick (`_tick`, `main.py:311-339`)
 
 ```
 eth  = router.ethernet_status()        # network.interface status wan
@@ -56,7 +57,7 @@ Notes:
 - Ethernet doesn't stop the Wi-Fi STA. Both can be up, and route metrics pick Ethernet.
   Auto-join only runs with **no** uplink, so with a cable in, the box doesn't go hunting.
 
-## Auto-join (`_autojoin`, `main.py:264-298`)
+## Auto-join (`_autojoin`, `main.py:271-305`)
 
 Returns a short action string (or `None`):
 
@@ -105,7 +106,7 @@ link drops), and later than that if joins are being tried. The test
 `test_offline_popup_waits_during_join` checks that: two failed joins of a wrong-key network,
 then the popup.
 
-## Captive-portal probe (`probe()`, `main.py:410-424`)
+## Captive-portal probe (`probe()`, `main.py:481-495`)
 
 - Mock: `router.internet()`, `login_url="/api/mock/portal"` if captive.
 - Real: `GET PROBE_URL` (default `http://connectivitycheck.gstatic.com/generate_204`),
@@ -119,7 +120,7 @@ then the popup.
 
 ## `/api/status`
 
-`main.py:441-467`. It recomputes when `?refresh=1`, empty, or older than 10 s:
+`main.py:512-538`. It recomputes when `?refresh=1`, empty, or older than 10 s:
 
 1. `supervisor.links()` (ethernet + upstream status). On a `RouterError` both are
    `{"connected": None}`.
@@ -170,7 +171,7 @@ checking `fw4 print` for `jump dstnat_lan`).
 
 The admin panel's `GET /api/admin/wifi` reports `offline_popup` (from `portal_mode()`).
 
-## Data-use counting (`count_usage`, `main.py:222-249`)
+## Data-use counting (`count_usage`, `main.py:229-256`)
 
 Runs at the end of each **linked** tick:
 1. `router.uplink_counters()` gives `{"ethernet": {rx, tx}, "wifi": {rx, tx}}` for the uplinks that are up.
@@ -186,3 +187,20 @@ Runs at the end of each **linked** tick:
 On a down tick with counters present, both `counters` and `session` reset. Counting only
 happens while the admin service runs, so it's approximate around restarts. *Byte counts on real
 interfaces are untested.*
+
+## Country of the public IP (`Locator`)
+
+Decision 0030. `locator.check(linked, now)` runs after every tick, outside `router_lock` (it
+only reads the VPN config):
+
+- An uplink that just came back (`linked` and not `was_linked`) resets `next_at`, so the box
+  looks again at once (a new country after a flight).
+- Nothing happens when `store.data["where_off"]`, when there's no uplink, or before `next_at`.
+- `router.vpn_config()`: a full-tunnel home VPN that's enabled (`full_tunnel(allowed_ips)`) sets
+  `locator.vpn = True` and skips the lookup for `GEO_RETRY` (300 s). The last answer stays.
+- `lookup()`: `GET GEO_URL` (default `https://1.1.1.1/cdn-cgi/trace`, no redirects, 5 s) →
+  `parse_trace()` takes the `loc=XX` line, ignoring `XX`/`T1`. A sign-in page or an error gives
+  `None`. The mock returns `router.country`.
+- A country → `store.data["where"] = {country, at}`, then `next_at = now + GEO_EVERY` (1800 s).
+  Saved to flash at once only when the country changed, otherwise marked dirty for
+  `save_soon()`. No country → retry after `GEO_RETRY`.

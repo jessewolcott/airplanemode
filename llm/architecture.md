@@ -37,6 +37,7 @@ Defined in `compose.yaml`. Only `proxy` publishes a port.
 | `guide` | `...-guide:0.1.2` | 8000 | `guide-data` (~260 MB Wikivoyage) | Offline travel guide (uses LLM) |
 | `gatechange` | `...-gatechange:0.2.0` | 8000 | (none) | Colour/number card game: rooms + long-poll + bots, in memory, on the Rooms SDK |
 | `passport` | `...-passport:0.2.0` | 8000 | (none) | Deck-builder card game, on the Rooms SDK like gatechange |
+| `kiosk` | built from `./kiosk` (tag `airplanemode-kiosk:local`) | none | (none; `tmpfs` `/tmp` + `/run`) | **Only with profile `hdmi`** (R6S). cage + Chromium showing TV Board full screen on the HDMI port; polls admin `/api/tv-out`; `devices: /dev/dri`, not privileged (decision 0031) |
 | `wayfarer` | `...-wayfarer:0.2.1` | 8000 | `wayfarer-data` (scores.json) | Trivia; question bank pre-built from the guide's ZIM and baked into the image |
 | `couch` | `...-couch:0.2.4` | 8000 | (none) | Therapist simulator (uses LLM, streams SSE); stores nothing |
 
@@ -91,12 +92,12 @@ matters, and Caddy sorts `redir` before `handle`:
 3. **Platform** (`Caddyfile:91-97`): `redir /admin /admin/`. `handle /api/*` and
    `handle /admin/*` → `reverse_proxy admin:8000` **without** stripping, so FastAPI sees
    `/api/...` and `/admin/...`. FastAPI serves `/admin/` from `admin/static/` via
-   `StaticFiles(html=True)` (`main.py:1120`).
+   `StaticFiles(html=True)` (`main.py:1224`).
 4. **Fallback** `handle { root * /srv/portal; file_server }`: the landing page
    (`index.html`), `apps.json`, `icon.svg`, `apple-touch-icon.png`.
 
 Caddy's `reverse_proxy` sets `X-Forwarded-For` from the real peer. The admin service's
-`client_ip()` (`main.py:972`) takes the **last** entry, which is the one Caddy appended. It's used for
+`client_ip()` (`main.py:1072`) takes the **last** entry, which is the one Caddy appended. It's used for
 the "this device" marker on the devices list.
 
 After editing the `Caddyfile` in dev, restart the proxy

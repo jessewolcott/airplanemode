@@ -9,7 +9,7 @@ their own repos (`../airplanemode-darklight`, `../airplanemode-drop`, `../airpla
 one-line installer is
 `../airplanemode-site`, live at https://airplanemode.xin (GitHub Pages, own domain; decisions
 0011, 0012, 0019).
-Start with `README.md`, then `docs/decisions/` (0001–0030). They explain *why* things are
+Start with `README.md`, then `docs/decisions/` (0001–0031). They explain *why* things are
 the way they are.
 
 ## Environment (Jesse's Windows machine)
@@ -82,6 +82,9 @@ VS Code tasks (`.vscode/tasks.json`) wrap all of the above.
 - Caddy is published **only on `LAN_IP`** (Docker's firewall rules can bypass OpenWrt's).
   The admin container uses **`dns: LAN_IP`** (Docker otherwise falls back to public DNS,
   which hotels block before sign-in).
+- The HDMI kiosk (`kiosk/`, decision 0031) runs only with the `hdmi` profile (R6S), gets
+  `/dev/dri` and nothing else (never privileged), and does what admin's `GET /api/tv-out` says;
+  Chromium's policy allows only `http://proxy`, so `proxy` is one of Caddy's own host names.
 - Model apps (`uses_llm` in apps.json: darklight, guide, couch) carry `profiles: ["llm"]` and
   the admin hides them without that profile, so the GL.iNet lite profile has none (decision 0017).
 - Apps: pinned image tags in `compose.yaml` (never `latest`), plus a route in `Caddyfile` and
@@ -228,6 +231,12 @@ Done and pushed (CI green):
   `GET /api/where`; admin switch in *Apps on the menu*). Agree → that country; disagree → the time
   zone, with the IP's as one tap; the page says why. Mock: `/api/mock/world {"country": "JP"}`
   (default `PT`). Checked by tests and at phone size in the dev stack with the real WikiMed. Released: First aid 0.1.0.
+- TV mode (decision 0031, `kiosk/`): a TV on the R6S's HDMI port shows TV Board full screen
+  (cage + Chromium as an unprivileged user, seatd, `/dev/dri` only, `hdmi` profile; ~880 MB
+  image). The admin reads the HDMI connectors from sysfs (`GET /api/tv-out`, panel card with a
+  switch); the TV's clock uses the time zone most phones report (`/api/status?tz=`, `box_tz()`);
+  `?addr=` gives TV Board the box's address. Checked in the dev stack with cage's headless
+  backend (`llm/testing.md`); **untested on the R6S** (FriendlyWrt's `/dev/dri`, the GPU).
 
 **No real hardware has been tested yet.** The R6S build is in progress. Parts:
 - NanoPi R6S 8 GB with the metal case,

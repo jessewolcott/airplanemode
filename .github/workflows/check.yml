@@ -59,3 +59,12 @@ jobs:
             case "$img" in *:local) continue ;; esac   # built on the box from this repo
             docker manifest inspect "$img" | grep -q '"arm64"' || { echo "$img has no arm64 image"; exit 1; }
           done
+
+  kiosk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Kiosk scripts pass shellcheck
+        run: shellcheck kiosk/*.sh scripts/update.sh
+      - name: Kiosk image builds
+        run: docker build -t airplanemode-kiosk:ci kiosk

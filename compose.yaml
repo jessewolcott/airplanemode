@@ -40,6 +40,7 @@ services:
       ROUTER_PASSWORD: ${ROUTER_PASSWORD:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       DEFAULT_SSID: ${DEFAULT_SSID:-}     # written by router-setup.sh: the panel's "Default name"
+      BOX_TZ: ${TZ:-}                     # fallback time zone for the TV until a phone reports one
       LAN_IP: ${LAN_IP:-127.0.0.1}
       HTTP_PORT: ${HTTP_PORT:-8080}
       WAN_IFACE: ${WAN_IFACE:-wan}
@@ -161,6 +162,24 @@ services:
     volumes:
       - firstaid-data:/data         # WikiMed (~175 MB)
     mem_limit: ${FIRSTAID_MEM:-128m}
+    restart: unless-stopped
+
+  # HDMI kiosk (decision 0031): shows TV Board full screen on a TV plugged into the box's HDMI
+  # port (cage + Chromium). Only with the "hdmi" profile (NanoPi R6S). Not privileged: it gets
+  # the display devices only, and Chromium's policy lets it open nothing but the box itself.
+  kiosk:
+    profiles: ["hdmi"]
+    build: ./kiosk
+    image: airplanemode-kiosk:local
+    environment:
+      ADMIN_URL: http://admin:8000    # GET /api/tv-out: is a TV plugged in, which page, which time zone
+    devices:
+      - /dev/dri:/dev/dri
+    tmpfs:
+      - /tmp
+      - /run
+    shm_size: 256m
+    mem_limit: ${KIOSK_MEM:-768m}
     restart: unless-stopped
 
   # Doom (PrBoom+ in WebAssembly): static files only, the game runs in the browser. Plays

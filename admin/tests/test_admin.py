@@ -628,6 +628,69 @@ def test_where():
     reset_world()
 
 
+def test_tv_out():
+    """Decision 0031: the HDMI kiosk shows TV Board when a TV is plugged in, the admin didn't turn
+    it off, and TV Board is installed and on the menu."""
+    drm = Path(tempfile.mkdtemp(prefix="am-drm-"))
+    saved = main.DRM_DIR, main.mock_hdmi, main.APPS_FILE
+    apps = drm / "apps.json"
+    apps.write_text('[{"id": "tv", "name": "TV Board", "path": "/tv/", "uses_llm": false}]')
+    main.DRM_DIR, main.mock_hdmi, main.APPS_FILE = drm, None, apps
+    try:
+        t = ok(c.get("/api/tv-out"))                         # no connectors: GL.iNet, a PC
+        assert t["available"] is False and t["show"] is False and t["page"].startswith("/tv/screen?addr="), t
+        for name, status in [("card0-HDMI-A-1", "disconnected"), ("card0-DP-1", "connected"),
+                             ("card1-HDMI-A-2", "disconnected")]:
+            (drm / name).mkdir()
+            (drm / name / "status").write_text(status + "\n")
+        t = ok(c.get("/api/tv-out"))
+        assert t["available"] and not t["connected"] and not t["show"], t   # DP doesn't count
+        (drm / "card1-HDMI-A-2" / "status").write_text("connected\n")
+        t = ok(c.get("/api/tv-out"))
+        assert t["connected"] and t["outputs"] == ["HDMI-A-2"] and t["show"] and t["board"], t
+        ok(c.put("/api/admin/apps/tv", headers=H, json={"enabled": False}))   # TV Board off the menu
+        assert ok(c.get("/api/tv-out"))["show"] is False
+        ok(c.put("/api/admin/apps/tv", headers=H, json={"enabled": True}))
+        w = ok(c.put("/api/admin/tv-out", headers=H, json={"enabled": False}))
+        assert w["enabled"] is False and w["show"] is False, w
+        assert ok(c.put("/api/admin/tv-out", headers=H, json={"enabled": True}))["show"] is True
+        # the mock's switch (dev stack: /api/mock/world {"hdmi": true})
+        main.mock_hdmi = True
+        assert ok(c.get("/api/tv-out"))["outputs"] == ["HDMI-A-1"]
+    finally:
+        main.DRM_DIR, main.mock_hdmi, main.APPS_FILE = saved
+
+
+def test_time_zone_from_the_phones():
+    """Decision 0031: the TV's clock follows the zone most phones on the hotspot report."""
+    saved_phones, saved_tz = dict(main.phone_tz), main.store.data.get("tz")
+    main.phone_tz.clear()
+    main.store.data.pop("tz", None)
+    try:
+        assert main.box_tz(0) == (main.BOX_TZ or "UTC")
+        for bad in ["", "UTC", "../etc/passwd", "Asia/Tokyo;rm", "x" * 70 + "/y"]:
+            main.note_tz("10.0.0.9", bad, 0)
+        assert not main.phone_tz, main.phone_tz
+        main.note_tz("10.0.0.2", "Asia/Tokyo", 100)
+        main.note_tz("10.0.0.3", "Asia/Tokyo", 110)
+        main.note_tz("10.0.0.4", "America/New_York", 120)    # outvoted, though it's the latest
+        assert main.box_tz(130) == "Asia/Tokyo" and main.store.data["tz"]["zone"] == "Asia/Tokyo"
+        main.note_tz("10.0.0.2", "America/New_York", 140)     # a phone changes its mind: 2 to 1
+        assert main.box_tz(150) == "America/New_York"
+        main.note_tz("10.0.0.5", "America/Argentina/Buenos_Aires", 150)   # three parts are fine
+        # after TZ_KEEP nobody's vote counts, and the last answer stays (the phones left)
+        later = 150 + main.TZ_KEEP + 1
+        assert main.box_tz(later) == main.store.data["tz"]["zone"] == "America/New_York"
+        # the status request carries it, and the kiosk reads it from /api/tv-out
+        main.phone_tz.clear()
+        ok(c.get("/api/status", params={"tz": "Europe/Paris"}))
+        assert ok(c.get("/api/tv-out"))["tz"] == "Europe/Paris"
+    finally:
+        main.phone_tz.clear()
+        main.phone_tz.update(saved_phones)
+        main.store.data["tz"] = saved_tz
+
+
 def test_panel_script_names_are_unique():
     """A top-level name declared twice in the panel's script is a SyntaxError that stops the whole
     panel (it happened once: a second ago()). Browsers aren't run in CI, so check the names here."""

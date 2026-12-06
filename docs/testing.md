@@ -145,6 +145,13 @@ Things only real hardware can prove. Tick them off here as they're verified.
       if it has one): readable from across the room, nothing cut off by overscan, the slideshow
       smooth, the screen doesn't sleep. Two named phones show under *Home*; one leaving the
       hotspot drops off within a minute; unticking *Show me on the TV* hides it.
+- [ ] **TV mode (HDMI kiosk):** `ls /dev/dri` and `ls /sys/class/drm` on FriendlyWrt (a `card*`,
+      a `renderD*` and `card*-HDMI-A-1`?). With `hdmi` in `COMPOSE_PROFILES`, plug in a TV: within
+      ~10 s it shows TV Board full screen at 1080p, nothing cut off by overscan, the clock in
+      the phones' time zone and the box's address in the hint. Unplug: `docker compose logs kiosk`
+      says *stopping*. The admin panel's *TV on the HDMI port* card shows the state and its switch
+      works. Note whether Chromium uses the GPU (`chrome://gpu` is blocked: check CPU in `top`
+      while the slideshow runs) and the kiosk's memory (`docker stats`). Also a 4K TV.
 - [ ] **First aid:** on the R6S, WikiMed downloads during `update.sh` and First aid's memory stays
       under its limit while reading articles. Online through a hotel or phone hotspot, `GET /api/where`
       gives the right country within a minute; behind a sign-in page it stays empty, then fills in

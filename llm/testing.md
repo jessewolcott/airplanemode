@@ -29,6 +29,7 @@ What each test covers:
 | `test_guard_ignores_hotspots_on_radios_that_are_off` | A hotspot on a disabled radio doesn't count for the guard |
 | `test_manual_join_is_remembered` | Connect saves the network (`has_key`, no key exposed). An invalid key isn't saved. Written to `networks.json` |
 | `test_autojoin_strongest_then_falls_back` | Nothing in range → popup after 2 ticks. The strongest saved network is tried, waits during grace, retried once, skipped after 2 fails, next one joins. Popup off on link. Unsaved networks are never joined |
+| `test_known_networks` | Decision 0029: the list (unique ids, valid kinds), `known_for` matching, scan labels with known open networks first, a known name with a password isn't open; auto-join idles until an entry is ticked, uses it only while open and only with no saved network in range; 404 for an unknown id |
 | `test_ethernet_wins` | Ethernet → online via ethernet. No Wi-Fi hunting or popup with a cable. Unplugging → auto-join |
 | `test_disconnect_pauses_autojoin` | Disconnect pauses. Resume via `/api/admin/autojoin` |
 | `test_forget` | Forget, 404 on a repeat, no auto-join afterwards. An SSID with `/` (URL-encoded) |
@@ -38,8 +39,15 @@ What each test covers:
 | `test_vpn_api` | VPN CRUD. Keys never returned. `/api/status` vpn fields. VPN on behind a portal → offline. VPN off → captive. Enabling a missing VPN gives 400 |
 | `test_devices_pause` | `you` from X-Forwarded-For, pause/resume, multicast MAC gives 400 |
 | `test_lost_and_found` | `here` null before a sample; all here with `since`; one leaves → listed last with `last_seen`; a 1-minute blip keeps `since`, an 11-minute gap starts a new visit; expired lease still named from `host`; pruned after `SEEN_KEEP_DAYS`; refused station list keeps history and shows `here: null`; mock world `away` by name; clear history |
+| `test_whos_home` | Decision 0027: `tracking: false` before a sample; named people whose phone is here, sorted; opting out (`on_tv: false`) sticks across renames; a phone leaving drops off |
+| `test_whos_who` | Decision 0021: a cookie per browser, 403 without the header, bad names/avatars 400, a second browser on the same phone found by MAC, a new random MAC still known by cookie, another device is someone else, delete |
 | `test_data_use` | Baseline then deltas, Ethernet becomes current, counter reset handling, reset endpoint |
 | `test_apps_on_the_menu` | `/api/apps` filtering, 403 without the header, 404 for an unknown id, admin list, session endpoint with and without the cookie, a missing apps file gives `[]` |
+| `test_model_apps_only_with_the_model` | Decision 0017: without `llm` in `COMPOSE_PROFILES` the model apps drop out of `/api/apps` and the admin list, and switching one gives 404 |
+| `test_where` | Decision 0030: `parse_trace`, no lookup offline, every 30 min while online, at once when the uplink returns, skipped under a full-tunnel VPN, the answer kept offline, the admin switch (off forgets it) |
+| `test_tv_out` | Decision 0031: no connectors → not available; DP connectors don't count; a connected HDMI-A shows TV Board; hiding TV Board or the admin switch turns `show` off; `page` carries `?addr=`; the mock's `HDMI-A-1` |
+| `test_time_zone_from_the_phones` | Decision 0031: bad zones ignored (incl. `UTC`), majority wins over the latest, a phone changing its zone, three-part zones, old votes expire and the last answer stays, `/api/status?tz=` reaches `/api/tv-out`'s `tz` |
+| `test_panel_script_names_are_unique` | No top-level name declared twice in the admin panel's script (that's a SyntaxError that kills the whole panel) |
 | `test_logout` | Logout → 401 |
 
 ## 2. Live test against real OpenWrt: `admin/tests/test_openwrt_live.py`
@@ -86,6 +94,7 @@ with `--cap-add NET_ADMIN`.
 | Job | Steps |
 |---|---|
 | `admin` | checkout@v7, setup-python@v7 (3.12), `pip install -r admin/requirements.txt`, `python admin/tests/test_admin.py` |
+| `kiosk` | `shellcheck kiosk/*.sh scripts/update.sh`; `docker build kiosk` (amd64; arm64 was checked once under emulation) |
 | `compose` (matrix: `nanopi-r6s`, `glinet`) | `cp hardware/<hw>.env .env`. `docker compose config --quiet` + `--services`. **Caddyfile validate** with `caddy:2.8-alpine` for the profile's `LAN_IP` *and* `127.0.0.1`. **Every portal app has a route**: for each `path` in `apps.json`, it greps `handle_path /<name>/\*` in the Caddyfile and `^  <name>:` in compose.yaml. **Pinned images have arm64**: `docker compose --profile llm config --images`, skipping `*:local`, then `docker manifest inspect` must mention `"arm64"` |
 
 CI doesn't check: `hardware/*.env` memory lines for new apps, the live OpenWrt test, the
@@ -107,6 +116,22 @@ curl -X POST localhost:8080/api/mock/world -H 'Content-Type: application/json' -
 ```
 The mock reconnects to the configured network when it comes back in range, so switching between
 saved networks is covered by the tests rather than the UI demo.
+
+### The HDMI kiosk without a TV (decision 0031)
+
+The dev stack doesn't run the kiosk (no `hdmi` profile, no `/dev/dri`). Run it by hand on the
+stack's network with cage's headless backend, then save what the TV would show:
+```sh
+docker build -t airplanemode-kiosk:local kiosk
+MSYS_NO_PATHCONV=1 docker run -d --name kiosk-test --network airplanemode --shm-size 256m   --tmpfs /tmp --tmpfs /run -e KIOSK_BACKEND=headless airplanemode-kiosk:local
+curl -X POST localhost:8080/api/mock/world -H 'Content-Type: application/json' -d '{"hdmi": true}'
+curl 'localhost:8080/api/status?tz=Asia/Tokyo'          # a "phone" reports its zone
+MSYS_NO_PATHCONV=1 docker exec kiosk-test /kiosk/screenshot.sh > tv.png
+docker logs kiosk-test     # kiosk: showing http://proxy/tv/screen?addr=... (time zone Asia/Tokyo)
+docker rm -f kiosk-test
+```
+`{"hdmi": false}` stops it; a different zone restarts Chromium in it. `MSYS_NO_PATHCONV=1` only
+matters in Git Bash on Windows.
 
 ## 6. On-device checklist (`docs/testing.md`)
 

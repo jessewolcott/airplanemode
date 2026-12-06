@@ -26,6 +26,19 @@ elif grep -qE '^ROUTER_USER=root$' .env; then
 fi
 
 git pull --ff-only || echo "warning: could not update the repo, using the local copy" >&2
+
+# The HDMI kiosk (decision 0031) needs the display driver's devices; without them compose
+# would refuse to start anything. Skip it for this run with a warning instead.
+profiles=$(sed -n 's/^COMPOSE_PROFILES=//p' .env | tail -n 1)
+case ",$profiles," in
+  *,hdmi,*)
+    if [ ! -d /dev/dri ]; then
+      echo "warning: COMPOSE_PROFILES has \"hdmi\" but this box has no /dev/dri (no display driver)," >&2
+      echo "         so the TV kiosk is skipped. Remove \"hdmi\" from .env to silence this." >&2
+      COMPOSE_PROFILES=$(printf '%s' "$profiles" | tr ',' '\n' | grep -vx hdmi | tr '\n' ',' | sed 's/,$//')
+      export COMPOSE_PROFILES
+    fi ;;
+esac
 docker compose pull --ignore-buildable
 docker compose up -d --build --remove-orphans
 

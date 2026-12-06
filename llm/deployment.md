@@ -27,6 +27,13 @@ Key points:
 - Apps that use the model get `LLM_URL: ${LLM_URL-http://llm:8080}`. Note the **`-` without `:`**:
   an *unset* var gives the default, but a var *set to empty* (`LLM_URL=` in `glinet.env`) stays empty,
   so the apps don't try to reach a model.
+- `kiosk` (decision 0031) has `profiles: ["hdmi"]` (only the R6S profile turns it on), `build: ./kiosk`
+  (Alpine + cage + Chromium + seatd, ~880 MB on arm64), `devices: [/dev/dri:/dev/dri]` (compose refuses
+  to start anything if that's missing, hence the update.sh check), `tmpfs: [/tmp, /run]`,
+  `shm_size: 256m`, `ADMIN_URL`. No port, no volume. `kiosk/run.sh` (root) starts seatd and polls
+  `GET /api/tv-out` every `KIOSK_POLL` (5) s; cage and Chromium run as user `kiosk` (uid 10002).
+  `KIOSK_BACKEND=headless` = no display hardware, cage draws into memory (dev/tests; see testing.md).
+- `admin` also gets `BOX_TZ: ${TZ:-}`: the TV's time zone until a phone reports one (decision 0031).
 - All services: `restart: unless-stopped`, `mem_limit: ${<NAME>_MEM:-default}`.
 
 ### `compose.dev.yaml` (laptop override)
@@ -49,7 +56,7 @@ here, not in separate compose files (decision 0002).
 
 | Var | `nanopi-r6s.env` | `glinet.env` | Used by |
 |---|---|---|---|
-| `COMPOSE_PROFILES` | `llm` | (empty) | compose (whether `llm` runs) |
+| `COMPOSE_PROFILES` | `llm,hdmi` | (empty) | compose (whether `llm` and `kiosk` run); admin (`profile_on`) |
 | `HTTP_PORT` | 8080 (LuCI has 80) | 8080 (GL.iNet panel has 80) | proxy publish, Caddy redirect, popup DNAT, router-setup |
 | `LAN_IP` | 192.168.2.1 (FriendlyWrt default) | 192.168.8.1 (GL.iNet default) | proxy bind, Caddy, admin DNS + DNAT, router-setup |
 | `LLM_URL` | (unset → `http://llm:8080`) | empty (no model) | apps |
@@ -58,12 +65,13 @@ here, not in separate compose files (decision 0002).
 | `LLM_CPUS` / `LLM_CACHE_RAM` | `4-7` / 256 (compose defaults: any core / 256) | n/a | llm (decision 0024) |
 | `PROXY_MEM` / `ADMIN_MEM` | 64m / 96m | 48m / 80m | |
 | `DARKLIGHT_MEM` / `DROP_MEM` / `CINEMA_MEM` / `QUICKSHOT_MEM` / `TV_MEM` / `DOOM_MEM` / `GUIDE_MEM` | 256m / 128m / 64m / 64m / 64m / 32m / 256m | n/a / 128m / 64m / 64m / 64m / 32m / n/a (no model apps) | apps |
+| `FIRSTAID_MEM` / `KIOSK_MEM` | 128m / 768m | 128m / n/a | First aid, kiosk (decision 0031: ~200-250 MB measured with a TV) |
 | `GATECHANGE_MEM` / `PASSPORT_MEM` / `WAYFARER_MEM` / `COUCH_MEM` | 64m each | 48m / 48m / 64m / n/a | apps (decision 0016) |
 | `DROP_MAX_BYTES` / `DROP_MAX_FILE` | 4g / 2g | 1g / 512m | Drop |
 | `ROUTER_BACKEND` / `ROUTER_URL` | `openwrt` / `http://host.docker.internal/ubus` | same | admin |
 
 Other vars, not set in the profiles (compose defaults apply): `WAN_IFACE` (wan),
-`AUTOJOIN` (1), `OFFLINE_PORTAL` (1), `DROP_KEEP_DAYS` (7). Secrets are added to `.env` by the
+`AUTOJOIN` (1), `OFFLINE_PORTAL` (1), `DROP_KEEP_DAYS` (7), `TZ` (empty: the TV starts in UTC until a phone reports its zone). Secrets are added to `.env` by the
 scripts: `ROUTER_USER`, `ROUTER_PASSWORD`, `DEFAULT_SSID` (router-setup.sh) and `ADMIN_PASSWORD` (update.sh).
 
 GL.iNet caveat: its own repeater manager also edits the upstream STA settings. Use one or the
@@ -126,11 +134,14 @@ nginx, check where `/ubus` lives.
 3. It warns if there's no `ROUTER_PASSWORD` (the admin can show status but can't change settings), or
    if `ROUTER_USER=root` (run router-setup.sh).
 4. `git pull --ff-only` (a warning on failure, then it uses the local copy).
+   If `.env`'s `COMPOSE_PROFILES` has `hdmi` but the box has no `/dev/dri`, it warns and exports
+   `COMPOSE_PROFILES` without `hdmi` for this run (decision 0031).
 5. `docker compose pull --ignore-buildable`, then `docker compose up -d --build --remove-orphans`.
 6. If the `llm` service is enabled, it polls `http://llm:8080/health` from inside the admin container
    (Python urllib) every 5 s, for up to 10 min (exit 1 on timeout).
 7. If `guide` exists, it polls `http://guide:8000/health` until `content_ready` is true (up to 20 min, a
-   warning and break on timeout). The guide downloads ~260 MB of Wikivoyage.
+   warning and break on timeout). The guide downloads ~260 MB of Wikivoyage. The same for `firstaid`
+   (WikiMed, ~175 MB; First aid's numbers work without it).
 8. `docker image prune -f`. It prints `http://<box-ip>:<HTTP_PORT>/`.
 
 The admin container doubles as the in-network HTTP client for these health checks.

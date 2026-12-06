@@ -1,0 +1,21 @@
+{
+  "URLBlocklist": ["*"],
+  "URLAllowlist": ["proxy"],
+  "DownloadRestrictions": 3,
+  "PrintingEnabled": false,
+  "DeveloperToolsAvailability": 2,
+  "BrowserSignin": 0,
+  "SyncDisabled": true,
+  "PasswordManagerEnabled": false,
+  "AutofillAddressEnabled": false,
+  "AutofillCreditCardEnabled": false,
+  "TranslateEnabled": false,
+  "SearchSuggestEnabled": false,
+  "AlternateErrorPagesEnabled": false,
+  "SpellCheckServiceEnabled": false,
+  "MetricsReportingEnabled": false,
+  "BackgroundModeEnabled": false,
+  "DefaultNotificationsSetting": 2,
+  "DefaultGeolocationSetting": 2,
+  "DefaultMediaStreamSetting": 2
+}

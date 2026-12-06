@@ -29,7 +29,8 @@ server's `detail`. If the admin service is down the chip stays hidden.
 
 ### Status
 
-`check(refresh)` fetches `/api/status` (with `?refresh=1` when refreshing) on load and every 10 s.
+`check(refresh)` fetches `/api/status?tz=<the phone's time zone>` (plus `&refresh=1` when refreshing) on load
+and every 10 s. The zone (`Intl`) sets TV Board's clock on the HDMI TV (decision 0031).
 On load it refreshes when the URL has `?signed-in` (the mock portal redirects to `/?signed-in=1`).
 
 `describe(d)` picks the title and detail, in this order:
@@ -116,6 +117,10 @@ Served by FastAPI at `/admin/` (`StaticFiles(html=True)`). It has a login card a
    internet connection* (`#whereOn`, decision 0030): `loadWhere()` (called from `loadApps()`) reads
    `GET /api/where` and prefixes the note with "Last answer: Portugal, 7 s ago" (name from
    `Intl.DisplayNames`, age from `since()`); the box → `PUT /api/admin/where {enabled}`.
+7. **TV on the HDMI port** (`#tvOut`, decision 0031): hidden unless `GET /api/tv-out` says
+   `available` (the box has an HDMI connector). `loadTv()` (called from `loadApps()`) writes the state:
+   kiosk not installed (no `hdmi` profile) / TV Board off on the menu / showing / switched off / no TV.
+   The checkbox → `PUT /api/admin/tv-out {enabled}` (reverts on error).
 
 ## Screenshots
 

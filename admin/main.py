@@ -1,7 +1,7 @@
 """AirplaneMode admin service.
 
 Public:
-  GET  /api/status            internet state (online / captive / offline), how (ethernet / wifi),
+  GET  /api/status?tz=        internet state (online / captive / offline), how (ethernet / wifi),
                               sign-in link, what the box is doing (joining a saved network?)
   GET  /api/apps              the apps on the landing page (portal/apps.json minus the hidden ones)
   GET  /api/me                who's who: {known, id, name, avatar} for this device, + the avatar list
@@ -32,6 +32,9 @@ Admin (password, cookie session):
   GET  /api/where                                           (public: the country the box's internet connection
                                                              was last in, from its public IP; decision 0030)
   PUT  /api/admin/where {enabled}                           (turn that lookup on or off)
+  GET  /api/tv-out                                          (public: is a TV on the box's HDMI port, and should
+                                                             the kiosk show TV Board on it; decision 0031)
+  PUT  /api/admin/tv-out {enabled}                          (TV Board on the HDMI port on or off)
   POST /api/admin/devices/{mac}/pause {paused}              (internet off for one device; box apps still work)
   GET  /api/admin/usage       data used per uplink network, and on the current one
   DELETE /api/admin/usage
@@ -90,6 +93,11 @@ RETRY_AFTER = 600                                          # ...for this many se
 GEO_URL = os.getenv("GEO_URL", "https://1.1.1.1/cdn-cgi/trace")   # country of the public IP (decision 0030)
 GEO_EVERY = 1800                                           # seconds between lookups that worked
 GEO_RETRY = 300                                            # ...and after one that didn't (sign-in page, offline)
+DRM_DIR = Path(os.getenv("DRM_DIR", "/sys/class/drm"))     # HDMI connectors: card*-HDMI-A-*/status (decision 0031)
+TV_PAGE = "/tv/screen"                                     # what the HDMI kiosk shows
+BOX_TZ = os.getenv("BOX_TZ", "")                           # time zone until a phone reports one (.env TZ)
+TZ_RE = re.compile(r"^[A-Za-z]+(?:/[A-Za-z0-9_+\-]+){1,2}$")
+TZ_KEEP = 6 * 3600                                         # phones' zones count this long
 
 
 def load_known(path):
@@ -509,8 +517,44 @@ async def vpn_summary():
             "rx": st.get("rx"), "tx": st.get("tx")}
 
 
+# ---------------- the box's time zone: whatever the phones on the hotspot say (decision 0031) ----------------
+phone_tz: dict[str, tuple[str, float]] = {}   # client IP -> (zone, when), from the landing page
+
+
+def note_tz(ip, zone, now=None):
+    """The landing page sends each phone's time zone with its status request. Phones set it from
+    the cell network when they land, so it follows the trip; the box's own clock zone doesn't."""
+    if not zone or len(zone) > 64 or not TZ_RE.match(zone) or not ip:
+        return
+    now = time.time() if now is None else now
+    phone_tz[ip] = (zone, now)
+    if len(phone_tz) > 300:
+        for old in sorted(phone_tz, key=lambda k: phone_tz[k][1])[:len(phone_tz) - 300]:
+            del phone_tz[old]
+    zone = box_tz(now)
+    if zone != (store.data.get("tz") or {}).get("zone"):
+        log.info("time zone (from the phones): %s", zone)
+        store.data["tz"] = {"zone": zone, "at": now}
+        store.save()
+
+
+def box_tz(now=None):
+    """The zone most phones reported in the last TZ_KEEP seconds (ties: the latest), else the
+    last one remembered, else BOX_TZ, else UTC."""
+    now = time.time() if now is None else now
+    votes = {}
+    for zone, at in phone_tz.values():
+        if now - at < TZ_KEEP:
+            n, last = votes.get(zone, (0, 0))
+            votes[zone] = (n + 1, max(last, at))
+    if votes:
+        return max(votes, key=lambda z: votes[z])
+    return (store.data.get("tz") or {}).get("zone") or BOX_TZ or "UTC"
+
+
 @app.get("/api/status")
-async def status(refresh: bool = False):
+async def status(request: Request, refresh: bool = False, tz: str = ""):
+    note_tz(client_ip(request), tz)
     now = time.monotonic()
     if refresh or not _status_cache["value"] or now - _status_cache["at"] > 10:
         try:
@@ -599,11 +643,16 @@ async def session(_token: str = Depends(require_admin)):
 APPS_FILE = Path(os.getenv("APPS_FILE", "/config/apps.json"))
 
 
-def model_on():
-    """Whether the shared model (and so the apps that need it) runs: the "llm" compose profile.
-    Compose passes COMPOSE_PROFILES (maybe empty); unset means not run by compose (tests): all on."""
+def profile_on(name):
+    """Whether a compose profile runs. Compose passes COMPOSE_PROFILES (maybe empty); unset means
+    not run by compose (tests): all on."""
     profiles = os.getenv("COMPOSE_PROFILES")
-    return profiles is None or "llm" in re.split(r"[,\s]+", profiles)
+    return profiles is None or name in re.split(r"[,\s]+", profiles)
+
+
+def model_on():
+    """Whether the shared model (and so the apps that need it) runs: the "llm" compose profile."""
+    return profile_on("llm")
 
 
 def installed_apps():
@@ -815,6 +864,57 @@ async def set_where(body: Where, _=Depends(require_admin)):
     locator.next_at = 0.0
     store.save()
     return await where()
+
+
+# ---------------- TV on the box's HDMI port (decision 0031) ----------------
+mock_hdmi = None if BACKEND != "mock" else False   # mock: None = no port, False = nothing plugged in, True = a TV
+
+
+def hdmi_status():
+    """{available, connected, outputs}: the box's HDMI connectors from sysfs (the kernel's DRM
+    driver). No connectors (GL.iNet, a PC, a kernel without the display driver) = not available."""
+    if BACKEND == "mock" and mock_hdmi is not None:
+        return {"available": True, "connected": bool(mock_hdmi), "outputs": ["HDMI-A-1"] if mock_hdmi else []}
+    outputs, found = [], False
+    for d in sorted(DRM_DIR.glob("card*-HDMI-A-*")):
+        found = True
+        try:
+            if (d / "status").read_text().strip() == "connected":
+                outputs.append(d.name.split("-", 1)[1])
+        except OSError:
+            continue
+    return {"available": found, "connected": bool(outputs), "outputs": outputs}
+
+
+def box_address():
+    """What a phone on the hotspot types to reach the box (TV Board shows it on the TV: the
+    kiosk itself reaches the box as "proxy", which phones can't). The IP, not airplane.mode:
+    phones using Private DNS can't resolve the local name."""
+    ip, port = os.getenv("LAN_IP", "192.168.2.1"), os.getenv("HTTP_PORT", "8080")
+    return ip if port == "80" else f"{ip}:{port}"
+
+
+class TvOut(BaseModel):
+    enabled: bool
+
+
+@app.get("/api/tv-out")
+async def tv_out():
+    """Public. The kiosk container polls this: `show` = a TV is plugged in, the admin didn't
+    turn it off, and TV Board is installed and on the menu."""
+    h = hdmi_status()
+    enabled = not store.data.get("tv_out_off")
+    board = any(a["id"] == "tv" for a in installed_apps()) and "tv" not in hidden_apps()
+    # kiosk: the "hdmi" profile (the kiosk container) runs; without it nothing draws on the TV.
+    return {**h, "enabled": enabled, "board": board, "kiosk": profile_on("hdmi"), "page": f"{TV_PAGE}?addr={box_address()}", "tz": box_tz(),
+            "show": h["connected"] and enabled and board}
+
+
+@app.put("/api/admin/tv-out")
+async def set_tv_out(body: TvOut, _=Depends(require_admin)):
+    store.data["tv_out_off"] = not body.enabled
+    store.save()
+    return await tv_out()
 
 
 def person_for_mac(mac):
@@ -1094,6 +1194,7 @@ if BACKEND == "mock":
         in_range: list[str] | None = None
         away: list[str] | None = None   # device names or MACs that left the hotspot
         country: str | None = None      # where the public IP is (decision 0030), e.g. "JP"
+        hdmi: bool | None = None        # a TV plugged into the HDMI port (decision 0031)
 
     @app.post("/api/mock/world")
     async def mock_world(body: MockWorld):
@@ -1105,6 +1206,9 @@ if BACKEND == "mock":
             router.in_range = set(body.in_range)
         if body.away is not None:
             router.away = {d["mac"] for d in router.devices_list if d["mac"] in body.away or d["name"] in body.away}
+        if body.hdmi is not None:
+            global mock_hdmi
+            mock_hdmi = body.hdmi
         if body.country is not None:
             router.country = body.country.upper()[:2] or None
             locator.next_at = 0.0
@@ -1114,7 +1218,7 @@ if BACKEND == "mock":
         _bust()
         return {"ethernet": router.ethernet, "in_range": sorted(router.in_range),
                 "away": sorted(router.away), "offline_popup": router.portal_on, "tick": result,
-                "country": router.country}
+                "country": router.country, "hdmi": mock_hdmi}
 
 
 app.mount("/admin", StaticFiles(directory=HERE / "static", html=True), name="admin")

@@ -163,6 +163,7 @@ Couch) aren't installed; the other seven are. *Not yet tested on real GL.iNet ha
 | Apps on the menu (admin switch), Drop folders + "downloads off", Cinema from Drop | automated tests; checked end to end in the browser on the dev stack |
 | Card games (Gate Change, Passport): rules, bots, tables shared over the hotspot | each app's tests (hundreds of bot games, rooms through the API); played at phone size on the dev stack, two players checked through the proxy |
 | Wayfarer, The Couch (with the shared model, and its safety check) | each app's tests; played at phone size on the dev stack. Not yet on real phones |
+| TV mode: TV Board on a TV plugged into the R6S's HDMI port (kiosk), clock in the phones' time zone | admin tests; the kiosk checked in the dev stack with a virtual screen (plug, unplug, time zones). Not yet on the R6S or a real TV |
 | First aid: country guess (phone's time zone + the box's public IP), hand-checked numbers, WikiMed | app and admin tests; checked at phone size on the dev stack with the real WikiMed. Not yet with phones abroad |
 | Admin API (auth, validation, lockout guard, captive flow) | automated tests, run in CI |
 | Router control (join, MAC clone, firewall, hotspots) | tested against a real OpenWrt 24.10 API in Docker (`admin/tests/test_openwrt_live.py`) |
@@ -282,6 +283,7 @@ compose.dev.yaml      laptop override: mock router, apps built from sibling chec
 Caddyfile             routes: / landing page, /api + /admin admin service, /<app>/ apps
 portal/               landing page + apps.json (the app menu)
 admin/                admin service: status, captive-portal check, Wi-Fi control, admin UI
+kiosk/                TV Board full screen on a TV on the R6S's HDMI port (cage + Chromium)
 hardware/*.env        per-device settings (copy one to .env, then add your secrets)
 scripts/update.sh     pull, build, start, pre-download the model while online
 scripts/router-setup.sh  prepare the router: Wi-Fi-only login, DNS, Ethernet priority, hotspot name (as root)

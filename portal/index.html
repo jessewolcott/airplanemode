@@ -203,7 +203,9 @@ function describe(d) {
 
 async function check(refresh) {
   try {
-    const d = await (await fetch("/api/status" + (refresh ? "?refresh=1" : ""))).json();
+    let tz = ""; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch {}
+    // the phone's time zone sets the box's (TV Board's clock on the HDMI port; decision 0031)
+    const d = await (await fetch("/api/status?tz=" + encodeURIComponent(tz) + (refresh ? "&refresh=1" : ""))).json();
     const [title, detail] = describe(d);
     $("#status").dataset.state = d.joining && d.internet === "offline" ? "captive" : d.internet;
     $("#statusTitle").textContent = title;

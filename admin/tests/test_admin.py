@@ -89,6 +89,9 @@ def test_captive_flow():
 
 def test_hotspots():
     w = ok(c.get("/api/admin/wifi"))
+    # the box's own name (decision 0028): both radios start with it, and the panel can put it back
+    assert w["default_ssid"] == "airplane.mode-3FA2C1", w["default_ssid"]
+    assert {h["ssid"] for h in w["hotspots"]} == {w["default_ssid"]}
     a, b = [h["id"] for h in w["hotspots"]]
     assert c.put(f"/api/admin/hotspots/{a}", headers=H, json={"ssid": "Trip", "encryption": "psk2", "key": "short"}).status_code == 400
     ok(c.put(f"/api/admin/hotspots/{a}", headers=H, json={"ssid": "Trip", "encryption": "sae-mixed", "key": "a-long-enough-key"}))

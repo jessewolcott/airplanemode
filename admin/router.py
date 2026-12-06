@@ -576,6 +576,8 @@ class OpenWrtRouter:
 class MockRouter:
     """A pretend router with two radios and a hotel network behind a captive portal."""
     name = "mock"
+    # what router-setup.sh would name the hotspots on a box whose LAN MAC ends in 3f:a2:c1
+    default_ssid = "airplane.mode-3FA2C1"
 
     NEARBY = [
         {"ssid": "Harbor_Hotel_Guest", "bssid": "aa:00:00:00:00:01", "channel": 6, "signal": -48,
@@ -592,10 +594,10 @@ class MockRouter:
         self.radios = [{"id": "radio0", "band": "2.4 GHz", "channel": "auto", "disabled": False},
                        {"id": "radio1", "band": "5 GHz", "channel": "36", "disabled": False}]
         self.hotspots = [
-            {"id": "default_radio1", "radio": "radio1", "ssid": "AirplaneMode", "encryption": "sae-mixed",
-             "key": "change-me-please", "disabled": False, "network": "lan"},
-            {"id": "default_radio0", "radio": "radio0", "ssid": "AirplaneMode-2G", "encryption": "psk2",
-             "key": "change-me-please", "disabled": False, "network": "lan"},
+            {"id": "default_radio1", "radio": "radio1", "ssid": "airplane.mode-3FA2C1", "encryption": "sae-mixed",
+             "key": "k7mp-2xqa-9fhd", "disabled": False, "network": "lan"},
+            {"id": "default_radio0", "radio": "radio0", "ssid": "airplane.mode-3FA2C1", "encryption": "psk2",
+             "key": "k7mp-2xqa-9fhd", "disabled": False, "network": "lan"},
         ]
         self.upstream = None
         self.portal_cleared = set()

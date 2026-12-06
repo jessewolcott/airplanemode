@@ -100,7 +100,9 @@ Served by FastAPI at `/admin/` (`StaticFiles(html=True)`). It has a login card a
    *Reset counters* → `DELETE /api/admin/usage`.
 5. **Your hotspots**: one form per hotspot (SSID, security from `HOTSPOT_SEC`, plus the current value
    if it's non-standard, password prefilled since the admin API returns hotspot keys, an *On* checkbox).
-   Save → `PUT /api/admin/hotspots/<id>`. Remove → `DELETE`. *Add a hotspot* → `POST`.
+   Small *default name* (only when `state.default_ssid` is set and differs) and *new password*
+   (`newPassword()`: 12 chars, no look-alikes, `xxxx-xxxx-xxxx`, like router-setup.sh) buttons
+   only fill the form (decision 0028). Save → `PUT /api/admin/hotspots/<id>`. Remove → `DELETE`. *Add a hotspot* → `POST`.
 6. **Apps on the menu**: `GET /api/admin/apps`. A checkbox per app → `PUT /api/admin/apps/<id>`
    (reverts on error). Hidden apps are greyed out.
 

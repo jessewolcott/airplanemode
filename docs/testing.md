@@ -86,6 +86,11 @@ Things only real hardware can prove. Tick them off here as they're verified.
       `uhttpd -m` and the `/ubus` endpoint): if this build serves LuCI with nginx instead,
       check where `/ubus` lives and how to hash the password.
 - [ ] Both USB adapters appear as `radio0` / `radio1` in LuCI and in the admin panel.
+- [ ] **Hotspot name** (decision 0028): on a fresh FriendlyWrt with both adapters in, the
+      installer prints `airplane.mode-XXXXXX` with a password, and 10 seconds after it finishes
+      both radios broadcast that name. An SSH session over the old hotspot lasted until the end.
+      `XXXXXX` matches the end of `br-lan`'s MAC. A second run leaves the name alone, and the
+      admin panel's *default name* button puts it back after a rename.
 - [ ] The admin container can reach `ROUTER_URL` (the admin panel loads Wi-Fi settings).
 - [ ] **Scan** lists nearby networks on each radio.
 - [ ] **Connect** to an open network: `wwan` gets an address within ~20 s, and the landing

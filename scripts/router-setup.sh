@@ -14,6 +14,12 @@
 #     so a plugged-in cable always wins.
 #  4. WireGuard support for the home VPN (installs wireguard-tools and luci-proto-wireguard
 #     if they're missing; needs internet). Skip with SKIP_WIREGUARD=1.
+#  5. Hotspot name and password (decision 0028): hotspots that still have the firmware's
+#     default name (OpenWrt, FriendlyWrt..., GL-...) become "airplane.mode-XXXXXX" (the last
+#     6 hex digits of the LAN MAC) with a new random password. A name you picked is never
+#     touched. The Wi-Fi switches over a few seconds after this script ends; the installer
+#     sets DEFER_WIFI_RELOAD=1 and switches it at its very end instead, so an SSH session
+#     over the old hotspot isn't cut off halfway.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -106,10 +112,47 @@ svc /etc/init.d/rpcd restart || echo "warning: rpcd restart didn't finish; reboo
 svc /etc/init.d/dnsmasq restart >/dev/null 2>&1 || echo "warning: dnsmasq restart didn't finish; run '/etc/init.d/dnsmasq restart' later." >&2
 svc /etc/init.d/network reload >/dev/null 2>&1 || echo "warning: network reload didn't finish; run '/etc/init.d/network reload' later." >&2
 
+# ---- 5. hotspot name and password ----
+# Committed only now, after the network reload above, so the Wi-Fi doesn't switch yet.
+lan_mac=""
+for dev in br-lan eth0 eth1 lan1; do
+	m=$(cat "/sys/class/net/$dev/address" 2>/dev/null || true)
+	case "$m" in '' | 00:00:00:00:00:00) ;; *) lan_mac=$m; break ;; esac
+done
+default_ssid=""
+if [ -n "$lan_mac" ]; then
+	default_ssid="airplane.mode-$(echo "$lan_mac" | tr -d ':' | tail -c 7 | tr 'a-f' 'A-F')"
+fi
+# the firmware's own names: OpenWrt, FriendlyWrt / FriendlyWrt-2G, GL-MT6000-xxx(-5G)
+is_firmware_ssid() {
+	case "$1" in OpenWrt | OpenWrt-* | FriendlyWrt | FriendlyWrt-* | GL-* | ImmortalWrt | ImmortalWrt-*) return 0 ;; esac
+	return 1
+}
+hotspot_pw=""
+renamed=0
+if [ -n "$default_ssid" ]; then
+	for s in $(uci -q show wireless | sed -n "s/^wireless\.\([^.=]*\)=wifi-iface$/\1/p"); do
+		[ "$(uci -q get "wireless.$s.mode")" = ap ] || continue
+		[ "$(uci -q get "wireless.$s.network")" = lan ] || continue   # not guest networks
+		is_firmware_ssid "$(uci -q get "wireless.$s.ssid")" || continue
+		if [ -z "$hotspot_pw" ]; then
+			# 12 characters people can type on a phone (no 0/O, 1/l/i), shown as xxxx-xxxx-xxxx
+			hotspot_pw=$(tr -dc 'abcdefghjkmnpqrstuvwxyz23456789' </dev/urandom | head -c 12 | sed 's/\(....\)\(....\)/\1-\2-/')
+		fi
+		uci set "wireless.$s.ssid=$default_ssid"
+		uci set "wireless.$s.key=$hotspot_pw"
+		case "$(uci -q get "wireless.$s.encryption")" in '' | none) uci set "wireless.$s.encryption=psk2" ;; esac
+		renamed=$((renamed + 1))
+	done
+	if [ "$renamed" -gt 0 ]; then uci commit wireless; fi
+fi
+
 # ---- point .env at the new login (and drop any stored root password) ----
 tmp=$(mktemp)
-grep -vE '^(ROUTER_USER|ROUTER_PASSWORD)=' .env >"$tmp" || true
+grep -vE '^(ROUTER_USER|ROUTER_PASSWORD|DEFAULT_SSID)=' .env >"$tmp" || true
 printf 'ROUTER_USER=%s\nROUTER_PASSWORD=%s\n' "$USER_NAME" "$pw" >>"$tmp"
+# the admin panel's "Default name" button
+[ -n "$default_ssid" ] && printf 'DEFAULT_SSID=%s\n' "$default_ssid" >>"$tmp"
 cat "$tmp" >.env
 rm -f "$tmp"
 chmod 600 .env
@@ -121,4 +164,13 @@ echo "  - Ethernet ($WAN_IFACE) is preferred over Wi-Fi"
 [ -f /lib/netifd/proto/wireguard.sh ] && echo "  - WireGuard is available for the home VPN"
 if docker compose ps --services 2>/dev/null | grep -qx admin; then
 	docker compose up -d admin >/dev/null && echo "Restarted the admin service with the new login."
+fi
+if [ "$renamed" -gt 0 ]; then
+	echo "  - your hotspot is now:  $default_ssid   password: $hotspot_pw"
+	if [ "${DEFER_WIFI_RELOAD:-0}" = 1 ]; then
+		: >/tmp/airplanemode-wifi-pending   # the installer switches the Wi-Fi at its end
+	else
+		echo "    The Wi-Fi switches over in 10 seconds. If you're connected over Wi-Fi, rejoin with that name and password."
+		( sleep 10; wifi reload ) >/dev/null 2>&1 </dev/null &
+	fi
 fi

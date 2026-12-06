@@ -11,7 +11,8 @@ Admin (password, cookie session):
   POST /api/admin/login       {password}
   POST /api/admin/logout
   GET  /api/admin/wifi        radios, hotspots (with keys), upstream config + live status,
-                              saved networks, auto-join state, Ethernet status
+                              saved networks, auto-join state, Ethernet status,
+                              default_ssid (the box's airplane.mode-XXXXXX name)
   POST /api/admin/scan        {radio}                      -> nearby networks
   POST /api/admin/upstream    {radio, ssid, encryption, key, macaddr}   (connects + saves it)
   DELETE /api/admin/upstream                                (disconnects + pauses auto-join)
@@ -69,6 +70,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 HERE = Path(__file__).parent
 BACKEND = os.getenv("ROUTER_BACKEND", "openwrt")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
+DEFAULT_SSID = os.getenv("DEFAULT_SSID", "")   # airplane.mode-XXXXXX, from router-setup.sh (decision 0028)
 PROBE_URL = os.getenv("PROBE_URL", "http://connectivitycheck.gstatic.com/generate_204")
 DATA_DIR = Path(os.getenv("DATA_DIR", "/data"))
 SUPERVISE_INTERVAL = float(os.getenv("SUPERVISE_INTERVAL", "30"))
@@ -731,6 +733,7 @@ async def wifi(_=Depends(require_admin)):
                       "joining": supervisor.joining, "last": supervisor.last}
     ov["offline_popup"] = await router.portal_mode()
     ov["backend"] = router.name
+    ov["default_ssid"] = DEFAULT_SSID or getattr(router, "default_ssid", "")
     return ov
 
 

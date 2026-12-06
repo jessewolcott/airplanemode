@@ -23,6 +23,7 @@
   header nav { display: flex; gap: 8px; }
   a.link, button.link { color: var(--dim); font: .8rem var(--mono); text-decoration: none; background: none; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; cursor: pointer; }
   a.link:hover, button.link:hover { color: var(--ink); border-color: var(--dim); }
+  button.link.mini { font-size: .7rem; padding: 0 6px; margin-left: 6px; vertical-align: 1px; }
 
   section.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-bottom: 16px; }
   section.card > h2 { margin: 0 0 4px; font-size: 1.05rem; }
@@ -326,15 +327,23 @@ $("#leaveBtn").addEventListener("click", e => busy(e.target, async () => {
   catch (err) { msg($("#upMsg"), err.message, false); }
 }));
 
+// Like router-setup.sh's: 12 characters easy to type on a phone (no 0/O, 1/l/i), xxxx-xxxx-xxxx.
+function newPassword() {
+  const abc = "abcdefghjkmnpqrstuvwxyz23456789", out = [];
+  const r = new Uint32Array(12); crypto.getRandomValues(r);
+  r.forEach((n, i) => { out.push(abc[n % abc.length]); if (i === 3 || i === 7) out.push("-"); });
+  return out.join("");
+}
+
 function renderHotspots() {
   $("#hotspots").innerHTML = state.hotspots.map(h => {
     const radio = state.radios.find(r => r.id === h.radio);
     return `<form class="hs" data-id="${esc(h.id)}">
       <div class="hs-head"><b>${esc(h.ssid)}</b><span class="note">${esc(h.radio)} · ${esc(radio ? radio.band : "?")}</span></div>
       <div class="grid">
-        <div><label>Network name</label><input name="ssid" value="${esc(h.ssid)}" required maxlength="32"></div>
+        <div><label>Network name${state.default_ssid && state.default_ssid !== h.ssid ? `<button type="button" class="link mini" data-default title="Use this box's own name, ${esc(state.default_ssid)}">default name</button>` : ""}</label><input name="ssid" value="${esc(h.ssid)}" required maxlength="32"></div>
         <div><label>Security</label><select name="encryption">${HOTSPOT_SEC.map(([v, l]) => `<option value="${v}" ${v === h.encryption ? "selected" : ""}>${l}</option>`).join("")}${HOTSPOT_SEC.some(([v]) => v === h.encryption) ? "" : `<option value="${esc(h.encryption)}" selected>${esc(h.encryption)} (current)</option>`}</select></div>
-        <div class="keywrap"><label>Password</label><div class="pw"><input name="key" type="password" value="${esc(h.key)}" autocomplete="off"><button type="button" data-show>show</button></div></div>
+        <div class="keywrap"><label>Password<button type="button" class="link mini" data-newkey title="Make up a new random password">new password</button></label><div class="pw"><input name="key" type="password" value="${esc(h.key)}" autocomplete="off"><button type="button" data-show>show</button></div></div>
       </div>
       <div class="row">
         <label class="toggle"><input type="checkbox" name="enabled" ${h.disabled ? "" : "checked"}> On</label>
@@ -347,6 +356,11 @@ function renderHotspots() {
   document.querySelectorAll("#hotspots form").forEach(f => {
     const sync = () => f.querySelector(".keywrap").classList.toggle("hidden", f.encryption.value === "none");
     f.encryption.addEventListener("change", sync); sync();
+    // these only fill the form; nothing changes until Save
+    f.querySelector("[data-default]")?.addEventListener("click", () => { f.ssid.value = state.default_ssid; f.ssid.focus(); });
+    f.querySelector("[data-newkey]").addEventListener("click", () => {
+      f.key.value = newPassword(); f.key.type = "text"; f.querySelector("[data-show]").textContent = "hide";
+    });
     f.addEventListener("submit", e => { e.preventDefault(); busy(f.querySelector(".btn.primary"), async () => {
       try {
         await api("PUT", `/api/admin/hotspots/${encodeURIComponent(f.dataset.id)}`, { ssid: f.ssid.value, encryption: f.encryption.value, key: f.key.value || null, disabled: !f.enabled.checked });

@@ -211,12 +211,17 @@ command builder for the options.
      `KEEP_REBIND_PROTECTION=1`);
    - points the name **`airplane.mode`** at the box;
    - makes the Ethernet WAN preferred over Wi-Fi;
-   - installs WireGuard support for the home VPN, if it's missing.
+   - installs WireGuard support for the home VPN, if it's missing;
+   - renames a hotspot that still has the firmware's name (`FriendlyWrt`, `OpenWrt`,
+     `GL-…`) to **`airplane.mode-XXXXXX`** (the end of the box's MAC address) with a new
+     random password, and prints both. A name you picked stays. The Wi-Fi switches 10 seconds
+     after the script ends, so if you're on the hotspot, rejoin with the new name before
+     running `update.sh` (decision 0028).
 
    On the first run, `update.sh` generates an **admin password** for the admin panel,
    prints it and saves it in `.env`. Write it down.
-6. **Open `http://airplane.mode:8080/admin/`**, sign in, and rename your hotspot and set its
-   password. Your devices remember it from then on.
+6. **Join `airplane.mode-XXXXXX`** on your devices. To rename it or change its password, open
+   `http://airplane.mode:8080/admin/` and sign in. Your devices remember it from then on.
 
 ## Using it on a trip
 
@@ -272,7 +277,7 @@ portal/               landing page + apps.json (the app menu)
 admin/                admin service: status, captive-portal check, Wi-Fi control, admin UI
 hardware/*.env        per-device settings (copy one to .env, then add your secrets)
 scripts/update.sh     pull, build, start, pre-download the model while online
-scripts/router-setup.sh  prepare the router: Wi-Fi-only login, DNS, Ethernet priority (as root)
+scripts/router-setup.sh  prepare the router: Wi-Fi-only login, DNS, Ethernet priority, hotspot name (as root)
 router/               the access list for that login
 docs/app-contract.md  what an app must do to plug in
 docs/app-ideas.md     apps worth building next

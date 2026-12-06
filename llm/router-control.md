@@ -116,11 +116,13 @@ Helpers: `_put(config, name, type, values, existing, drop=())` creates a named s
 `uci add ... name=` or `uci set`s it, deleting `drop` options not in `values`.
 `_delete_sections(config, names, existing)`.
 
-## MockRouter (`router.py:548-737`)
+## MockRouter (`router.py:576-772`)
 
 An in-memory router for laptops, demos and tests:
-- Radios `radio0` (2.4 GHz) and `radio1` (5 GHz). Hotspots `default_radio1` "AirplaneMode"
-  (sae-mixed) and `default_radio0` "AirplaneMode-2G" (psk2), key `change-me-please`.
+- Radios `radio0` (2.4 GHz) and `radio1` (5 GHz). Hotspots `default_radio1` (sae-mixed) and
+  `default_radio0` (psk2), both "airplane.mode-3FA2C1" with key `k7mp-2xqa-9fhd`, as
+  router-setup.sh would leave them (decision 0028). `default_ssid` (class attribute) is the same
+  name; the admin service uses it when `DEFAULT_SSID` isn't set.
 - `NEARBY` networks: `Harbor_Hotel_Guest` (open, captive portal, -48), `Harbor_Hotel_Staff`
   (sae-mixed, password `staffonly123`, -61), `Gate 14 Free WiFi` (open, portal, -72),
   `CoffeeCorner` (psk2, `latte2024`, -80). `in_range` controls what's visible.

@@ -64,7 +64,7 @@ here, not in separate compose files (decision 0002).
 
 Other vars, not set in the profiles (compose defaults apply): `WAN_IFACE` (wan),
 `AUTOJOIN` (1), `OFFLINE_PORTAL` (1), `DROP_KEEP_DAYS` (7). Secrets are added to `.env` by the
-scripts: `ROUTER_USER`, `ROUTER_PASSWORD` (router-setup.sh) and `ADMIN_PASSWORD` (update.sh).
+scripts: `ROUTER_USER`, `ROUTER_PASSWORD`, `DEFAULT_SSID` (router-setup.sh) and `ADMIN_PASSWORD` (update.sh).
 
 GL.iNet caveat: its own repeater manager also edits the upstream STA settings. Use one or the
 other (`docs/hardware.md`). The GL.iNet profile is *untested on hardware*.
@@ -97,11 +97,22 @@ POSIX `sh`, `set -eu`. It `cd`s to the repo root.
 5. **Restart services** via `svc()`: it backgrounds the command and kills it after 60 s. Busybox may
    lack `timeout`, and netifd can hang in containers. It runs `rpcd restart`, `dnsmasq restart` and
    `network reload`, each with a warning on timeout.
-6. **Write `.env`:** it drops the old `ROUTER_USER`/`ROUTER_PASSWORD` lines (and with them any
-   stored root password), appends `ROUTER_USER=airplanemode`, `ROUTER_PASSWORD=<pw>`, writes
-   the file in place (`cat tmp > .env`, which keeps the inode) and sets `chmod 600`.
-7. It prints a summary. If the compose `admin` service exists, it runs `docker compose up -d admin` to
-   pick up the new login.
+6. **Hotspot name** (decision 0028), deliberately *after* the network reload so the Wi-Fi doesn't
+   switch yet. `default_ssid` = `airplane.mode-` + the last 6 hex digits of the first non-zero MAC
+   among `br-lan`, `eth0`, `eth1`, `lan1` (uppercase). Every `wifi-iface` with `mode=ap`,
+   `network=lan` and a firmware SSID (`is_firmware_ssid`: `OpenWrt*`, `FriendlyWrt*`,
+   `ImmortalWrt*`, `GL-*`) gets `ssid=$default_ssid` and `key=<pw>`: one 12-char password from
+   `abcdefghjkmnpqrstuvwxyz23456789`, formatted `xxxx-xxxx-xxxx`. Open (`none`/empty) encryption
+   becomes `psk2`, anything else is kept. `uci commit wireless` only if something was renamed.
+   Guest networks and owner-chosen names are never touched, so a re-run changes nothing.
+7. **Write `.env`:** it drops the old `ROUTER_USER`/`ROUTER_PASSWORD`/`DEFAULT_SSID` lines (and
+   with them any stored root password), appends `ROUTER_USER=airplanemode`, `ROUTER_PASSWORD=<pw>`
+   and `DEFAULT_SSID=<name>` (if a MAC was found), writes the file in place (`cat tmp > .env`,
+   which keeps the inode) and sets `chmod 600`. The hotspot password is **not** written there.
+8. It prints a summary. If the compose `admin` service exists, it runs `docker compose up -d admin` to
+   pick up the new login. If hotspots were renamed it prints the name and password, then either
+   touches `/tmp/airplanemode-wifi-pending` (with `DEFER_WIFI_RELOAD=1`, set by the installer,
+   which runs `wifi reload` at its end) or backgrounds `(sleep 10; wifi reload)`.
 
 Tested on OpenWrt 24.10 in Docker (idempotent, with the ACL enforced). *Untested* on FriendlyWrt
 hardware: it needs `uhttpd` for both `/ubus` and `uhttpd -m`. If a build serves LuCI with

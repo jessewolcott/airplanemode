@@ -33,3 +33,4 @@ rewriting history.
 | [0025](0025-lost-and-found.md) | Lost & found: when each device was last on the hotspot (admin only) |
 | [0026](0026-drop-read-only.md) | Drop is read-only for everyone but the admin, unless the admin opens it up |
 | [0027](0027-tv-board.md) | TV Board: who's home, notes, reservations and a photo slideshow on any screen |
+| [0028](0028-default-hotspot-name.md) | Hotspots start as `airplane.mode-XXXXXX` with a generated password |

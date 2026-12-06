@@ -1,34 +1,34 @@
 # Admin service (`admin/main.py`)
 
-A single FastAPI app (~850 lines) plus two helper modules:
+A single FastAPI app (~950 lines) plus two helper modules:
 - `admin/router.py`: router backends (OpenWrt over ubus, and a mock). See [router-control.md](router-control.md).
 - `admin/vpn.py`: WireGuard config parser. See [vpn-devices-usage.md](vpn-devices-usage.md).
 - `admin/static/index.html`: the admin panel. See [frontends.md](frontends.md).
 
-The module docstring (`main.py:1-44`) lists the endpoints.
+The module docstring (`main.py:1-45`) lists the endpoints.
 
 ## Layout of `main.py`
 
 | Lines | Part |
 |---|---|
-| 69-80 | Config from env vars |
-| 83-90 | `httpx.AsyncClient` + router backend selection |
-| 95 | `router_lock = asyncio.Lock()` |
-| 98-107 | `lifespan`: starts the supervisor task, flushes usage on shutdown. `FastAPI(docs_url=None, redoc_url=None, openapi_url=None)`, so there's no Swagger |
-| 110-112 | `RouterError` → HTTP 400 `{"detail": msg}` |
-| 115-178 | `Store`: `networks.json` |
-| 181-300 | `Supervisor` (see [supervisor.md](supervisor.md)) |
-| 301-362 | Lost & found: `Presence` + `_supervise_forever` (decision 0025) |
-| 365-430 | Status cache, `probe()`, `vpn_summary()`, `GET /api/status` |
-| 433-484 | Sessions, login/logout, `require_admin`, `/api/admin/session` |
-| 487-542 | App menu: `/api/apps`, `/api/admin/apps`, `PUT /api/admin/apps/{id}` |
-| 545-690 | Who's who: `/api/me` (decision 0021), `GET /api/home` (decision 0027) |
-| 693-802 | Wi-Fi: wifi overview, scan, upstream join/leave, autojoin, forget, hotspots |
-| 805-852 | Devices + pause + lost & found list |
-| 855-869 | Data use |
-| 872-909 | Home VPN |
-| 912-949 | Mock-only endpoints (`ROUTER_BACKEND=mock`) |
-| 952 | `app.mount("/admin", StaticFiles(directory=static, html=True))` |
+| 70-82 | Config from env vars |
+| 85-92 | `httpx.AsyncClient` + router backend selection |
+| 97 | `router_lock = asyncio.Lock()` |
+| 100-109 | `lifespan`: starts the supervisor task, flushes usage on shutdown. `FastAPI(docs_url=None, redoc_url=None, openapi_url=None)`, so there's no Swagger |
+| 112-114 | `RouterError` → HTTP 400 `{"detail": msg}` |
+| 117-180 | `Store`: `networks.json` |
+| 183-302 | `Supervisor` (see [supervisor.md](supervisor.md)) |
+| 303-364 | Lost & found: `Presence` + `_supervise_forever` (decision 0025) |
+| 367-432 | Status cache, `probe()`, `vpn_summary()`, `GET /api/status` |
+| 435-486 | Sessions, login/logout, `require_admin`, `/api/admin/session` |
+| 489-544 | App menu: `/api/apps`, `/api/admin/apps`, `PUT /api/admin/apps/{id}` |
+| 547-692 | Who's who: `/api/me` (decision 0021), `GET /api/home` (decision 0027) |
+| 695-805 | Wi-Fi: wifi overview, scan, upstream join/leave, autojoin, forget, hotspots |
+| 808-855 | Devices + pause + lost & found list |
+| 858-872 | Data use |
+| 875-912 | Home VPN |
+| 915-952 | Mock-only endpoints (`ROUTER_BACKEND=mock`) |
+| 955 | `app.mount("/admin", StaticFiles(directory=static, html=True))` |
 
 ## Configuration (env vars read by `main.py`)
 
@@ -39,6 +39,7 @@ The module docstring (`main.py:1-44`) lists the endpoints.
 | `ROUTER_USER` | `airplanemode` | rpcd login |
 | `ROUTER_PASSWORD` | empty | Empty means every router call raises "ROUTER_PASSWORD isn't set" |
 | `ADMIN_PASSWORD` | empty | Empty means login returns **503** ("Admin is disabled") |
+| `DEFAULT_SSID` | empty | `airplane.mode-XXXXXX`, written to `.env` by router-setup.sh (decision 0028). Returned as `default_ssid` by `GET /api/admin/wifi`; empty falls back to the backend's `default_ssid` (mock only) |
 | `LAN_IP` | `192.168.2.1` in code (compose passes `${LAN_IP:-127.0.0.1}`) | DNAT target for the offline popup |
 | `HTTP_PORT` | `8080` | DNAT target port |
 | `WAN_IFACE` | `wan` | Wired WAN interface name (status + counters) |
@@ -154,7 +155,7 @@ Pydantic body errors are 422 (the panel shows "Check the fields and try again.")
 
 | Method + path | Body | Validation | Router calls (under `router_lock`) | Side effects |
 |---|---|---|---|---|
-| `GET /api/admin/wifi` | none | none | `overview()`, `upstream_status()`, `ethernet_status()`, `portal_mode()` | Returns `{radios, hotspots (with keys), upstream (no key), upstream_status, ethernet, saved: store.public(), autojoin: {enabled, paused, joining, last}, offline_popup, backend}` |
+| `GET /api/admin/wifi` | none | none | `overview()`, `upstream_status()`, `ethernet_status()`, `portal_mode()` | Returns `{radios, hotspots (with keys), upstream (no key), upstream_status, ethernet, saved: store.public(), autojoin: {enabled, paused, joining, last}, offline_popup, backend, default_ssid}` |
 | `POST /api/admin/scan` | `{radio}` | none (the backend checks the radio) | `scan(radio)` (no lock) | `{"networks": [{ssid, bssid, channel, signal, security}]}`, strongest first, deduplicated by SSID. `security: null` means enterprise (unsupported) |
 | `POST /api/admin/upstream` | `{radio, ssid, encryption, key?, macaddr?}` | `check_ssid`, `check_key(.., UPSTREAM_SECURITY)`, `check_mac` **before** touching anything | `join(...)` | `store.remember(...)`, `paused=False`, save. Sets `supervisor.joining=ssid`, `grace_until=now+JOIN_GRACE`, clears that SSID's fail count, busts the status cache |
 | `DELETE /api/admin/upstream` | none | none | `leave()` (sets the STA `disabled=1`) | `paused=True` (or auto-join would reconnect at once), clears `joining`/grace, busts the cache |

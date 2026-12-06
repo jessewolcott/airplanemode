@@ -12,8 +12,11 @@ Admin (password, cookie session):
   POST /api/admin/logout
   GET  /api/admin/wifi        radios, hotspots (with keys), upstream config + live status,
                               saved networks, auto-join state, Ethernet status,
-                              default_ssid (the box's airplane.mode-XXXXXX name)
-  POST /api/admin/scan        {radio}                      -> nearby networks
+                              default_ssid (the box's airplane.mode-XXXXXX name),
+                              known (public networks the box recognises, with autojoin)
+  POST /api/admin/scan        {radio}                      -> nearby networks (known ones first,
+                                                             labelled with "known")
+  PUT  /api/admin/known/{id}  {autojoin}                   (let auto-join use a known network)
   POST /api/admin/upstream    {radio, ssid, encryption, key, macaddr}   (connects + saves it)
   DELETE /api/admin/upstream                                (disconnects + pauses auto-join)
   POST /api/admin/autojoin    {enabled}
@@ -80,6 +83,27 @@ JOIN_GRACE = float(os.getenv("JOIN_GRACE", "45"))        # seconds to wait for a
 PORTAL_AFTER = int(os.getenv("PORTAL_AFTER_TICKS", "2"))  # ticks with no uplink before the popup turns on
 MAX_TRIES = 2                                              # failed joins before skipping a network
 RETRY_AFTER = 600                                          # ...for this many seconds
+
+
+def load_known(path):
+    """Public networks the box recognises (decision 0029): hand-curated, open with a sign-in page."""
+    try:
+        nets = json.loads(Path(path).read_text(encoding="utf-8"))["networks"]
+    except Exception as e:
+        log.warning("could not read %s: %s", path, e)
+        return []
+    return [n for n in nets if n.get("id") and n.get("name") and (n.get("ssids") or n.get("prefixes"))]
+
+
+KNOWN = load_known(os.getenv("KNOWN_NETWORKS", HERE / "known_networks.json"))
+
+
+def known_for(ssid):
+    """The known-network entry an SSID belongs to, or None."""
+    for k in KNOWN:
+        if ssid in k.get("ssids", ()) or any(ssid.startswith(p) for p in k.get("prefixes", ())):
+            return k
+    return None
 SESSION_HOURS = 12
 
 client = httpx.AsyncClient()
@@ -152,6 +176,10 @@ class Store:
         self.data["networks"] = [n for n in self.networks if n["ssid"] != ssid]
         self.save()
         return len(self.networks) != before
+
+    def known_on(self):
+        """Ids of known networks the admin lets auto-join use."""
+        return set(self.data.get("known_autojoin", []))
 
     def public(self):
         return [{"ssid": n["ssid"], "encryption": n["encryption"], "has_key": bool(n.get("key")),
@@ -234,7 +262,8 @@ class Supervisor:
         return False
 
     async def _autojoin(self, now):
-        if not AUTOJOIN or store.data.get("paused") or not store.networks:
+        known_on = store.known_on()
+        if not AUTOJOIN or store.data.get("paused") or not (store.networks or known_on):
             return None
         if now < self.grace_until:
             return f"waiting for {self.joining}"
@@ -248,10 +277,16 @@ class Supervisor:
         if not radios:
             return "no radios"
         up = ov.get("upstream") or {}
-        radio = up.get("radio") if up.get("radio") in radios else store.networks[0].get("radio")
+        radio = up.get("radio") if up.get("radio") in radios else (store.networks or [{}])[0].get("radio")
         radio = radio if radio in radios else radios[0]
         visible = {n["ssid"]: n for n in await router.scan(radio)}
         saved = [n for n in store.networks if n["ssid"] in visible and not self._skippable(n["ssid"], now)]
+        if not saved:
+            # Known public networks the admin ticked, only when no saved one is in range, and
+            # only while they're open: a password network is joined only once it's saved.
+            saved = [{"ssid": s, "encryption": "none"} for s, v in visible.items()
+                     if v.get("security") == "none" and (k := known_for(s)) and k["id"] in known_on
+                     and not self._skippable(s, now)]
         if not saved:
             return "no saved network in range"
         best = max(saved, key=lambda n: (visible[n["ssid"]].get("signal") or -999, n.get("last_used") or 0))
@@ -709,6 +744,10 @@ class AutoJoin(BaseModel):
     enabled: bool
 
 
+class Known(BaseModel):
+    autojoin: bool
+
+
 class NewHotspot(BaseModel):
     radio: str
     ssid: str
@@ -734,12 +773,37 @@ async def wifi(_=Depends(require_admin)):
     ov["offline_popup"] = await router.portal_mode()
     ov["backend"] = router.name
     ov["default_ssid"] = DEFAULT_SSID or getattr(router, "default_ssid", "")
+    on = store.known_on()
+    ov["known"] = [{**k, "autojoin": k["id"] in on} for k in KNOWN]
     return ov
 
 
 @app.post("/api/admin/scan")
 async def scan(body: Scan, _=Depends(require_admin)):
-    return {"networks": await router.scan(body.radio)}
+    nets = await router.scan(body.radio)
+    for n in nets:
+        k = known_for(n["ssid"])
+        if k:
+            # a known name with a password isn't the public network the list means
+            n["known"] = {"id": k["id"], "name": k["name"], "kind": k["kind"], "note": k.get("note"),
+                          "open": n.get("security") == "none"}
+    # known open networks first, then by signal (router.scan already sorts by signal)
+    nets.sort(key=lambda n: not (n.get("known") or {}).get("open"))
+    return {"networks": nets}
+
+
+@app.put("/api/admin/known/{kid}")
+async def set_known(kid: str, body: Known, _=Depends(require_admin)):
+    if not any(k["id"] == kid for k in KNOWN):
+        raise HTTPException(404, "No known network with that id.")
+    on = store.known_on()
+    if body.autojoin:
+        on.add(kid)
+    else:
+        on.discard(kid)
+    store.data["known_autojoin"] = sorted(on)
+    store.save()
+    return {"ok": True}
 
 
 @app.post("/api/admin/upstream")

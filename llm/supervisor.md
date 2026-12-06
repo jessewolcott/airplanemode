@@ -1,10 +1,10 @@
 # Supervisor, captive-portal probing and the offline popup
 
-Decision 0009 (supervisor) and 0007 (captive portal). Code: `admin/main.py:175-369`.
+Decision 0009 (supervisor) and 0007 (captive portal). Code: `admin/main.py:211-467`.
 
 ## The loop
 
-`lifespan` starts `_supervise_forever()` unless `SUPERVISE_INTERVAL <= 0` (`main.py:93`).
+`lifespan` starts `_supervise_forever()` unless `SUPERVISE_INTERVAL <= 0` (`main.py:126`).
 It sleeps 3 s, then repeats forever: `await supervisor.tick()`, catch and log any exception,
 sleep `SUPERVISE_INTERVAL` (30 s in production, 5 s in dev). Ticks are therefore at least 30 s
 apart plus however long the tick takes.
@@ -24,7 +24,7 @@ to `time.monotonic()`. The tests pass fake times (`tick(0)`, `tick(30)`, ...).
 | `counters` | Last byte counters per uplink (`ethernet`/`wifi`) |
 | `session` | Data used on the current primary uplink: `{name, rx, tx, since}` |
 
-## One tick (`_tick`, `main.py:260-288`)
+## One tick (`_tick`, `main.py:304-332`)
 
 ```
 eth  = router.ethernet_status()        # network.interface status wan
@@ -56,11 +56,12 @@ Notes:
 - Ethernet doesn't stop the Wi-Fi STA. Both can be up, and route metrics pick Ethernet.
   Auto-join only runs with **no** uplink, so with a cable in, the box doesn't go hunting.
 
-## Auto-join (`_autojoin`, `main.py:227-254`)
+## Auto-join (`_autojoin`, `main.py:264-298`)
 
 Returns a short action string (or `None`):
 
-1. `None` if `AUTOJOIN` is off, `store.paused` is set, or there are no saved networks.
+1. `None` if `AUTOJOIN` is off, `store.paused` is set, or there are neither saved networks nor
+   ticked known networks (`store.known_on()`, decision 0029).
 2. `now < grace_until` → `"waiting for <ssid>"` (don't disturb a join in progress).
 3. If `joining` is still set, the last attempt didn't come up in time:
    `fails[ssid] = (count+1, since)`, log it, clear `joining`.
@@ -70,12 +71,15 @@ Returns a short action string (or `None`):
 6. `router.scan(radio)` → visible SSIDs.
 7. Candidates = saved networks visible and not `_skippable` (≥ `MAX_TRIES`=2 failures
    within `RETRY_AFTER`=600 s from the first failure. Once 600 s pass the entry is
-   cleared). None → `"no saved network in range"`.
+   cleared). If none, **known networks**: every visible SSID that is open (`security ==
+   "none"`), belongs to a ticked entry (`known_for(ssid)["id"] in known_on`) and isn't
+   `_skippable`, as `{"ssid", "encryption": "none"}`. Still none → `"no saved network in range"`.
 8. Best = max by (signal, last_used). `router.join(radio, ssid, encryption, key, macaddr)`.
    `joining = ssid`, `grace_until = now + JOIN_GRACE`, bust the status cache, return
    `"joining <ssid>"`.
 
-Unsaved networks are never auto-joined. A manual Connect (`POST /api/admin/upstream`) sets
+Unsaved networks are never auto-joined, except open networks from a known-list entry the admin
+ticked, and only when no saved network is visible. An auto-joined known network isn't saved. A manual Connect (`POST /api/admin/upstream`) sets
 `joining`/`grace_until` itself and clears that SSID's failures. A manual Disconnect sets
 `store.paused` (auto-join stays off until Connect or Resume via `POST /api/admin/autojoin`).
 
@@ -101,7 +105,7 @@ link drops), and later than that if joins are being tried. The test
 `test_offline_popup_waits_during_join` checks that: two failed joins of a wrong-key network,
 then the popup.
 
-## Captive-portal probe (`probe()`, `main.py:312-326`)
+## Captive-portal probe (`probe()`, `main.py:410-424`)
 
 - Mock: `router.internet()`, `login_url="/api/mock/portal"` if captive.
 - Real: `GET PROBE_URL` (default `http://connectivitycheck.gstatic.com/generate_204`),
@@ -115,7 +119,7 @@ then the popup.
 
 ## `/api/status`
 
-`main.py:343-369`. It recomputes when `?refresh=1`, empty, or older than 10 s:
+`main.py:441-467`. It recomputes when `?refresh=1`, empty, or older than 10 s:
 
 1. `supervisor.links()` (ethernet + upstream status). On a `RouterError` both are
    `{"connected": None}`.
@@ -166,7 +170,7 @@ checking `fw4 print` for `jump dstnat_lan`).
 
 The admin panel's `GET /api/admin/wifi` reports `offline_popup` (from `portal_mode()`).
 
-## Data-use counting (`count_usage`, `main.py:185-212`)
+## Data-use counting (`count_usage`, `main.py:222-249`)
 
 Runs at the end of each **linked** tick:
 1. `router.uplink_counters()` gives `{"ethernet": {rx, tx}, "wifi": {rx, tx}}` for the uplinks that are up.

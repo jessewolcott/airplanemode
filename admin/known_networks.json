@@ -1,0 +1,20 @@
+{
+ "_about": "Public Wi-Fi networks the box recognises (decision 0029). Only open networks with a sign-in page. Anyone can broadcast these names, so auto-joining one is off until the admin ticks it. Not yet checked in the field: fix or remove an entry when a real network differs. ssids match exactly, prefixes match the start of the name.",
+ "networks": [
+  {"id": "hilton", "name": "Hilton hotels", "kind": "hotel", "ssids": ["Hilton Honors"]},
+  {"id": "marriott", "name": "Marriott hotels", "kind": "hotel", "prefixes": ["Marriott_"]},
+  {"id": "starbucks-us", "name": "Starbucks (US)", "kind": "cafe", "ssids": ["Google Starbucks"]},
+  {"id": "heathrow", "name": "London Heathrow airport", "kind": "airport", "ssids": ["_Heathrow Wi-Fi"]},
+  {"id": "changi", "name": "Singapore Changi airport", "kind": "airport", "ssids": ["#WiFi@Changi"]},
+  {"id": "sfo", "name": "San Francisco airport", "kind": "airport", "ssids": ["#SFO FREE WiFi"]},
+  {"id": "boingo", "name": "Boingo airport hotspots", "kind": "airport", "ssids": ["Boingo Hotspot"]},
+  {"id": "db-ice", "name": "Deutsche Bahn ICE trains", "kind": "train", "ssids": ["WIFIonICE"]},
+  {"id": "sncf-inoui", "name": "SNCF inOui trains", "kind": "train", "ssids": ["_SNCF_WIFI_INOUI"]},
+  {"id": "amtrak", "name": "Amtrak trains", "kind": "train", "ssids": ["AmtrakConnect"]},
+  {"id": "gogo", "name": "Gogo in-flight Wi-Fi", "kind": "plane", "ssids": ["gogoinflight"], "note": "usually paid"},
+  {"id": "american", "name": "American Airlines in-flight", "kind": "plane", "ssids": ["AA-Inflight"], "note": "usually paid"},
+  {"id": "united", "name": "United Airlines in-flight", "kind": "plane", "ssids": ["United_Wi-Fi"], "note": "usually paid"},
+  {"id": "xfinity", "name": "Xfinity hotspots", "kind": "hotspot", "ssids": ["xfinitywifi"], "note": "needs an Xfinity login"},
+  {"id": "att", "name": "AT&T hotspots", "kind": "hotspot", "ssids": ["attwifi"]}
+ ]
+}

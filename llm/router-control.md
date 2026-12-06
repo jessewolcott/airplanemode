@@ -11,7 +11,7 @@ consequences), but it can't run commands, read files, or touch system, SSH or pa
 
 ## Two backends, one interface
 
-`main.py:77-83` picks `MockRouter()` when `ROUTER_BACKEND=mock`, else
+`main.py:109-115` picks `MockRouter()` when `ROUTER_BACKEND=mock`, else
 `OpenWrtRouter(ROUTER_URL, ROUTER_USER, ROUTER_PASSWORD, client, lan_ip, http_port, wan_iface)`.
 Both implement the same async methods:
 
@@ -125,7 +125,9 @@ An in-memory router for laptops, demos and tests:
   name; the admin service uses it when `DEFAULT_SSID` isn't set.
 - `NEARBY` networks: `Harbor_Hotel_Guest` (open, captive portal, -48), `Harbor_Hotel_Staff`
   (sae-mixed, password `staffonly123`, -61), `Gate 14 Free WiFi` (open, portal, -72),
-  `CoffeeCorner` (psk2, `latte2024`, -80). `in_range` controls what's visible.
+  `CoffeeCorner` (psk2, `latte2024`, -80), and two names from the known list (decision 0029):
+  `Hilton Honors` (open, portal, -76) and `Marriott_STAFF` (psk2, `backoffice9`, -58, matches
+  the `Marriott_` prefix but has a password). `in_range` controls what's visible.
 - `upstream_status()` reports connected only if the SSID is in range, not disabled and the key
   matches. It **reconnects automatically** when the network comes back in range, like real
   OpenWrt STA.

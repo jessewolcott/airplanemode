@@ -588,6 +588,12 @@ class MockRouter:
          "security": "none", "portal": True},
         {"ssid": "CoffeeCorner", "bssid": "aa:00:00:00:00:04", "channel": 1, "signal": -80,
          "security": "psk2", "portal": False, "password": "latte2024"},
+        # names from the known-networks list (decision 0029): an open one with a sign-in page,
+        # and one that matches the list's name pattern but has a password
+        {"ssid": "Hilton Honors", "bssid": "aa:00:00:00:00:05", "channel": 44, "signal": -76,
+         "security": "none", "portal": True},
+        {"ssid": "Marriott_STAFF", "bssid": "aa:00:00:00:00:06", "channel": 149, "signal": -58,
+         "security": "psk2", "portal": False, "password": "backoffice9"},
     ]
 
     def __init__(self):

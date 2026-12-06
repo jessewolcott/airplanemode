@@ -9,7 +9,7 @@ their own repos (`../airplanemode-darklight`, `../airplanemode-drop`, `../airpla
 one-line installer is
 `../airplanemode-site`, live at https://airplanemode.xin (GitHub Pages, own domain; decisions
 0011, 0012, 0019).
-Start with `README.md`, then `docs/decisions/` (0001–0028). They explain *why* things are
+Start with `README.md`, then `docs/decisions/` (0001–0029). They explain *why* things are
 the way they are.
 
 ## Environment (Jesse's Windows machine)
@@ -183,7 +183,7 @@ Done and pushed (CI green):
   model apps' prompts and checks retuned for it, with an eval in each repo (decision 0020). Released: Dark Light 0.3.2, Guide 0.1.2, The Couch 0.2.4.
 - Who's who (decision 0021): name + emoji per device on the landing page, `GET/PUT/DELETE
   /api/me`, recognised by MAC (DHCP lease) and the `am_who` cookie; names in the admin's
-  device list. Plan agreed 2026-11-22 (`docs/app-ideas.md` "Planned"): next known networks (agreed 2026-11-24: per-entry opt-in auto-join), then First aid; later TV mode on the R6S's HDMI and Jellyfin on the hotel TV
+  device list. Plan agreed 2026-11-22 (`docs/app-ideas.md` "Planned"): next First aid; later TV mode on the R6S's HDMI and Jellyfin on the hotel TV
   with Cinema as the remote.
 - Rooms SDK (decision 0022): `amrooms` in `sdk/rooms` (seats, tokens, presence, long-poll,
   driver, registry, `whois()`); CI runs its tests. Apps pin it in `requirements.txt` as the
@@ -214,6 +214,11 @@ Done and pushed (CI green):
   the script (the installer defers it to its own end with `DEFER_WIFI_RELOAD=1`). `DEFAULT_SSID`
   in `.env` feeds the admin panel's *default name* button; *new password* fills a random one.
   Checked on OpenWrt 24.10 in Docker and in the dev stack; untested on hardware.
+- Known public networks (decision 0029): `admin/known_networks.json` (open networks with a
+  sign-in page: hotels, cafés, airports, trains, planes; not yet checked in the field). Scans
+  label them and put the open ones first, with a one-tap *Join*. Auto-join uses an entry only
+  if the admin ticked it (`known_autojoin`), only while it's open, and only with no saved
+  network in range. Mock: `Hilton Honors` (open) and `Marriott_STAFF` (password).
 
 **No real hardware has been tested yet.** The R6S build is in progress. Parts:
 - NanoPi R6S 8 GB with the metal case,

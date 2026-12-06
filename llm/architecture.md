@@ -90,12 +90,12 @@ matters, and Caddy sorts `redir` before `handle`:
 3. **Platform** (`Caddyfile:91-97`): `redir /admin /admin/`. `handle /api/*` and
    `handle /admin/*` → `reverse_proxy admin:8000` **without** stripping, so FastAPI sees
    `/api/...` and `/admin/...`. FastAPI serves `/admin/` from `admin/static/` via
-   `StaticFiles(html=True)` (`main.py:712`).
+   `StaticFiles(html=True)` (`main.py:1019`).
 4. **Fallback** `handle { root * /srv/portal; file_server }`: the landing page
    (`index.html`), `apps.json`, `icon.svg`, `apple-touch-icon.png`.
 
 Caddy's `reverse_proxy` sets `X-Forwarded-For` from the real peer. The admin service's
-`client_ip()` (`main.py:601`) takes the **last** entry, which is the one Caddy appended. It's used for
+`client_ip()` (`main.py:877`) takes the **last** entry, which is the one Caddy appended. It's used for
 the "this device" marker on the devices list.
 
 After editing the `Caddyfile` in dev, restart the proxy

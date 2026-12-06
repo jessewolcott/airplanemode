@@ -134,7 +134,7 @@ def reset_world():
     r = main.router
     r.upstream, r.ethernet, r.portal_on, r.vpn = None, False, False, None
     r.in_range = {n["ssid"] for n in r.NEARBY}
-    main.store.data.update(networks=[], paused=False)
+    main.store.data.update(networks=[], paused=False, known_autojoin=[])
     main.supervisor.__init__()
     main._bust()
 
@@ -181,6 +181,47 @@ def test_autojoin_strongest_then_falls_back():
     assert s["internet"] == "online" and s["via"] == "wifi" and s["upstream"]["ssid"] == "CoffeeCorner", s
     # unsaved networks are never auto-joined
     assert r.upstream["ssid"] != "Gate 14 Free WiFi"
+
+
+def test_known_networks():
+    """Decision 0029: public networks are labelled in a scan, and auto-joined only when ticked,
+    only when open, and only when no saved network is in range."""
+    reset_world()
+    r = main.router
+    # the list itself: unique ids, names a router could broadcast
+    ids = [k["id"] for k in main.KNOWN]
+    assert len(ids) == len(set(ids)) and len(ids) >= 10, ids
+    for k in main.KNOWN:
+        assert k["kind"] in ("hotel", "cafe", "airport", "train", "plane", "hotspot"), k
+        for name in k.get("ssids", []) + k.get("prefixes", []):
+            check_ssid(name)
+    assert main.known_for("Marriott_GUEST")["id"] == "marriott" and main.known_for("Marriottish") is None
+
+    nets = ok(c.post("/api/admin/scan", headers=H, json={"radio": "radio1"}))["networks"]
+    assert nets[0]["ssid"] == "Hilton Honors" and nets[0]["known"]["open"], nets[0]   # known + open first
+    staff = next(n for n in nets if n["ssid"] == "Marriott_STAFF")
+    assert staff["known"]["open"] is False                  # the name matches, but it has a password
+    assert "known" not in next(n for n in nets if n["ssid"] == "CoffeeCorner")
+    w = ok(c.get("/api/admin/wifi"))
+    assert {k["id"]: k["autojoin"] for k in w["known"]}["hilton"] is False
+
+    r.in_range = {"Hilton Honors", "Marriott_STAFF"}
+    assert tick(0)["action"] is None                         # nothing saved, nothing ticked: idle
+    assert c.put("/api/admin/known/nope", headers=H, json={"autojoin": True}).status_code == 404
+    ok(c.put("/api/admin/known/marriott", headers=H, json={"autojoin": True}))
+    assert tick(30)["joining"] is None                       # Marriott_STAFF has a password: never
+    ok(c.put("/api/admin/known/hilton", headers=H, json={"autojoin": True}))
+    assert {k["id"]: k["autojoin"] for k in ok(c.get("/api/admin/wifi"))["known"]}["hilton"] is True
+    t = tick(60)
+    assert t["joining"] == "Hilton Honors" and r.upstream["encryption"] == "none", t
+    assert ok(c.get("/api/admin/wifi"))["saved"] == []       # auto-joining a known one doesn't save it
+
+    # a saved network in range wins over a known one, even a stronger one
+    reset_world()
+    main.store.data["known_autojoin"] = ["hilton"]
+    main.store.remember("radio1", "CoffeeCorner", "psk2", "latte2024", None)   # -80 dBm vs Hilton's -76
+    assert tick(0)["joining"] == "CoffeeCorner"
+    reset_world()
 
 
 def test_ethernet_wins():

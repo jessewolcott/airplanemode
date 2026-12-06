@@ -60,6 +60,13 @@
   .nets tr { cursor: pointer; } .nets tr:hover td { background: var(--panel2); }
   .nets tr.sel td { background: #2a2416; }
   .nets .sig { font-family: var(--mono); font-size: .78rem; color: var(--dim); white-space: nowrap; }
+  .nets .known { display: block; font-size: .75rem; color: var(--dim); margin-top: 2px; }
+  .nets .known b { color: var(--accent); font-weight: 600; }
+  .nets button.join { font: .75rem var(--mono); color: var(--accent); background: none; border: 1px solid #5b4a2c; border-radius: 5px; padding: 3px 10px; cursor: pointer; margin-top: 6px; }
+  @media (max-width: 480px) { .nets .sep { display: none; } .nets .ch { display: block; text-align: right; } }
+  ul.known li label { display: flex; gap: 10px; align-items: flex-start; margin: 0; color: var(--ink); font-size: .9rem; cursor: pointer; }
+  ul.known li input { width: auto; margin-top: 3px; accent-color: var(--accent); }
+  ul.known .kind { font: .7rem var(--mono); color: var(--dim); text-transform: uppercase; letter-spacing: .05em; padding: 10px 0 2px; border-top: 0; }
   .bars { display: inline-flex; gap: 2px; align-items: flex-end; height: 12px; margin-right: 6px; vertical-align: -1px; }
   .bars i { width: 3px; background: var(--line2); border-radius: 1px; } .bars i.on { background: var(--ink); }
   .lock { font-size: .75rem; color: var(--dim); }
@@ -137,6 +144,11 @@
       <h3 style="font-size:.9rem;margin:18px 0 4px">Saved networks</h3>
       <p class="note" id="autojoinLine"></p>
       <ul class="saved" id="saved"></ul>
+      <details id="knownWrap"><summary id="knownSum">Known public networks</summary>
+        <p class="note">Hotel, café, airport, train and plane networks this box recognises. Scans show them first, and an open one joins with one tap. Tick one to let the box also join it by itself when none of your saved networks is in range.</p>
+        <p class="note"><b>Anyone can broadcast these names.</b> A fake "Hilton Honors" could see everything that isn't encrypted, so tick only the ones you'll use, and turn on the <a href="#vpn">home VPN</a> while you're on one.</p>
+        <ul class="saved known" id="known"></ul>
+      </details>
     </section>
 
     <!-- home VPN -->
@@ -282,7 +294,27 @@ function renderSaved() {
   if (r) r.addEventListener("click", () => busy(r, async () => { await api("POST", "/api/admin/autojoin", { enabled: true }); state = await api("GET", "/api/admin/wifi"); refreshNet(); }));
   $("#saved").innerHTML = (state.saved || []).map(n => `<li><span>${esc(n.ssid)}<span class="note">${secLabel(n.encryption)}${n.macaddr ? " · cloned MAC" : ""}</span></span><button type="button" data-forget="${esc(n.ssid)}">forget</button></li>`).join("")
     || `<li class="note">None yet. Networks you connect to are remembered here.</li>`;
+  renderKnown();
 }
+
+const KINDS = { hotel: "Hotels", cafe: "Cafés", airport: "Airports", train: "Trains", plane: "Planes", hotspot: "Hotspots" };
+function renderKnown() {
+  const known = state.known || [];
+  const on = known.filter(k => k.autojoin).length;
+  $("#knownSum").textContent = `Known public networks (${known.length}${on ? `, ${on} auto-join` : ""})`;
+  $("#known").innerHTML = Object.entries(KINDS).map(([kind, title]) => {
+    const ks = known.filter(k => k.kind === kind);
+    return ks.length ? `<li class="kind">${title}</li>` + ks.map(k => `<li><label><input type="checkbox" data-known="${esc(k.id)}" ${k.autojoin ? "checked" : ""}>
+      <span>${esc(k.name)}<span class="sub">${[...(k.ssids || []), ...(k.prefixes || []).map(p => p + "…")].map(esc).join(", ")}${k.note ? " · " + esc(k.note) : ""}</span></span></label></li>`).join("") : "";
+  }).join("");
+}
+$("#known").addEventListener("change", async e => {
+  const cb = e.target.closest("[data-known]"); if (!cb) return;
+  cb.disabled = true;
+  try { await api("PUT", `/api/admin/known/${encodeURIComponent(cb.dataset.known)}`, { autojoin: cb.checked }); state = await api("GET", "/api/admin/wifi"); renderKnown(); }
+  catch (err) { cb.checked = !cb.checked; msg($("#upMsg"), err.message, false); }
+  finally { cb.disabled = false; }
+});
 $("#saved").addEventListener("click", e => {
   const b = e.target.closest("[data-forget]"); if (!b) return;
   if (!confirm(`Forget "${b.dataset.forget}"? The box won't join it automatically any more.`)) return;
@@ -296,11 +328,20 @@ $("#scanBtn").addEventListener("click", e => busy(e.target, async () => {
   $("#nets").innerHTML = `<tr><td class="note">Scanning… (a few seconds)</td></tr>`;
   try {
     const { networks } = await api("POST", "/api/admin/scan", { radio: $("#scanRadio").value });
-    $("#nets").innerHTML = networks.length ? networks.map((n, i) => `<tr data-i="${i}"><td>${esc(n.ssid)}</td><td class="lock">${secLabel(n.security)}</td><td class="sig">${bars(n.signal)}${n.signal ?? "?"} dBm · ch ${esc(n.channel)}</td></tr>`).join("") : `<tr><td class="note">No networks found. Try the other radio.</td></tr>`;
-    $("#nets").onclick = ev => { const tr = ev.target.closest("tr[data-i]"); if (!tr) return; document.querySelectorAll("#nets tr").forEach(t => t.classList.remove("sel")); tr.classList.add("sel"); fillJoin(networks[+tr.dataset.i]); $("#upKey").focus(); };
+    $("#nets").innerHTML = networks.length ? networks.map((n, i) => `<tr data-i="${i}"><td>${esc(n.ssid)}${knownLine(n.known)}${n.known && n.known.open ? `<button type="button" class="join" data-join="${i}">Join</button>` : ""}</td><td class="lock">${secLabel(n.security)}</td><td class="sig">${bars(n.signal)}${n.signal ?? "?"} dBm<span class="sep"> · </span><span class="ch">ch ${esc(n.channel)}</span></td></tr>`).join("") : `<tr><td class="note">No networks found. Try the other radio.</td></tr>`;
+    $("#nets").onclick = ev => {
+      const j = ev.target.closest("[data-join]");
+      if (j) return busy(j, () => joinNet({ ssid: networks[+j.dataset.join].ssid, encryption: "none", key: null, macaddr: $("#upMac").value || null }));
+      const tr = ev.target.closest("tr[data-i]"); if (!tr) return; document.querySelectorAll("#nets tr").forEach(t => t.classList.remove("sel")); tr.classList.add("sel"); fillJoin(networks[+tr.dataset.i]); $("#upKey").focus(); };
     $("#joinForm").classList.remove("hidden");
   } catch (err) { $("#nets").innerHTML = ""; msg($("#upMsg"), err.message, false); }
 }));
+
+// a scan row's label for a network on the known list (decision 0029)
+function knownLine(k) {
+  if (!k) return "";
+  return `<span class="known"><b>${esc(k.name)}</b> · ${k.open ? "sign-in page expected" : "has a password, so it isn't the public network"}${k.note ? " · " + esc(k.note) : ""}</span>`;
+}
 
 function fillJoin(n, mac) {
   picked = n; $("#joinForm").classList.remove("hidden");
@@ -313,15 +354,17 @@ function fillJoin(n, mac) {
 function syncKey() { $("#upKeyWrap").classList.toggle("hidden", $("#upSec").value === "none"); }
 $("#upSec").addEventListener("change", syncKey);
 
-$("#joinForm").addEventListener("submit", e => { e.preventDefault(); busy($("#joinBtn"), async () => {
+async function joinNet(n) {
   try {
-    await api("POST", "/api/admin/upstream", { radio: $("#scanRadio").value, ssid: $("#upSsid").value, encryption: $("#upSec").value, key: $("#upKey").value || null, macaddr: $("#upMac").value || null });
-    msg($("#upMsg"), "Saved. Connecting… this takes about 10-20 seconds.", true);
+    await api("POST", "/api/admin/upstream", { radio: $("#scanRadio").value, ...n });
+    msg($("#upMsg"), `Saved. Connecting to ${n.ssid}… this takes about 10-20 seconds.`, true);
     state = await api("GET", "/api/admin/wifi");
     setTimeout(async () => { state = await api("GET", "/api/admin/wifi"); refreshNet(); }, 8000);
     refreshNet();
   } catch (err) { msg($("#upMsg"), err.message, false); }
-}); });
+}
+$("#joinForm").addEventListener("submit", e => { e.preventDefault(); busy($("#joinBtn"), () =>
+  joinNet({ ssid: $("#upSsid").value, encryption: $("#upSec").value, key: $("#upKey").value || null, macaddr: $("#upMac").value || null })); });
 $("#leaveBtn").addEventListener("click", e => busy(e.target, async () => {
   try { await api("DELETE", "/api/admin/upstream"); msg($("#upMsg"), "Disconnected. Auto-connect is paused until you connect to a network again.", true); state = await api("GET", "/api/admin/wifi"); refreshNet(); }
   catch (err) { msg($("#upMsg"), err.message, false); }

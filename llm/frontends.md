@@ -82,9 +82,17 @@ Served by FastAPI at `/admin/` (`StaticFiles(html=True)`). It has a login card a
    - Join form: SSID, security select (open/WPA2/WPA2-3/WPA3/WPA-WPA2/WPA), password (hidden
      for open), *Advanced: MAC clone* field. **Connect** → `POST /api/admin/upstream`, then a
      re-poll after 8 s. **Disconnect** → `DELETE /api/admin/upstream`.
+   - Scan rows of known-list networks (decision 0029) show `knownLine()`: the label, "sign-in page
+     expected" or "has a password, so it isn't the public network", the note; open ones get a
+     **Join** button → `joinNet({ssid, encryption: "none"})`, the same `POST /api/admin/upstream`
+     the form's Connect uses. On phones (≤480 px) the channel moves under the signal.
    - Saved networks list with *forget* (`DELETE /api/admin/networks/<urlencoded ssid>`). The auto-join
      line shows: off (AUTOJOIN=0) / **paused** with a *Resume* button
      (`POST /api/admin/autojoin {enabled:true}`) / the normal explanation.
+   - *Known public networks* (`<details id="knownWrap">`, `renderKnown()`): the evil-twin warning
+     with a link to the home VPN, then entries grouped by kind (`KINDS`), each with an auto-join
+     checkbox → `PUT /api/admin/known/<id> {autojoin}` (reverts on error). The summary counts
+     how many are ticked.
 2. **Home VPN** (`#vpn`): the status dot/text from `GET /api/admin/vpn` (off / connected with
    handshake age and ↓↑ bytes / unknown state because luci-proto-wireguard is missing / on but not
    connected, with the sign-in hint). Shows a note when it isn't a full tunnel. Toggle → `POST /api/admin/vpn/enabled` (reverts on

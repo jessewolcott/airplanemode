@@ -109,6 +109,10 @@ Things only real hardware can prove. Tick them off here as they're verified.
       joining the hotspot show the AirplaneMode page as a sign-in screen; it stops as soon
       as Ethernet or Wi-Fi comes back. Check `fw4 print` contains `jump dstnat_lan` for the
       LAN interface (an unprivileged container can't show that).
+- [ ] **Known networks** (decision 0029): at a hotel, airport or on a train from the list, the
+      scan labels the network and *Join* works in one tap. Note every listed name that's wrong or
+      missing and fix `admin/known_networks.json`. With the entry ticked and nothing saved in
+      range, the box joins it by itself within a minute and the landing page asks for the sign-in.
 - [ ] **Auto-join:** move between two saved networks (or switch one off): the box joins the
       one in range within ~1 minute, and skips one whose password changed.
 - [ ] **Ethernet first:** with Wi-Fi up, plug a cable into WAN. The landing page says *Online

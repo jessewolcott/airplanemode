@@ -95,6 +95,10 @@ flowchart LR
   - **Saved networks.** With no uplink, the box scans and joins the strongest network it
     has been on before. A network that keeps failing (say, a changed password) is skipped
     for 10 minutes.
+  - **Known public networks.** Scans label hotel, airport, train and plane networks from a
+    short built-in list and put them first; an open one joins with one tap. The box joins
+    one by itself only if you tick it, because anyone can broadcast those names
+    ([decision 0029](docs/decisions/0029-known-networks.md)).
   - **Offline popup.** With no uplink at all, phones that join your hotspot get the landing
     page as a sign-in screen, so people find the apps and the *Get online* button without
     knowing the address. It switches off the moment any uplink is back, so it never gets

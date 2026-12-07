@@ -225,10 +225,10 @@ services:
 
   # Wayfarer: travel trivia. Questions ship in the image (made from Wikivoyage); high scores in its volume.
   wayfarer:
-    image: ghcr.io/jessewolcott/airplanemode-wayfarer:0.2.1
+    image: ghcr.io/jessewolcott/airplanemode-wayfarer:0.2.2
     environment:
       DATA_DIR: /data
-      TZ: ${TZ:-UTC}                # the daily flight changes at local midnight
+      TZ: ${TZ:-UTC}                # fallback only: the page sends the phone's date (0.2.2)
     volumes:
       - wayfarer-data:/data         # scores.json
     mem_limit: ${WAYFARER_MEM:-64m}

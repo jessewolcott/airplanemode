@@ -38,7 +38,7 @@ Defined in `compose.yaml`. Only `proxy` publishes a port.
 | `gatechange` | `...-gatechange:0.2.0` | 8000 | (none) | Colour/number card game: rooms + long-poll + bots, in memory, on the Rooms SDK |
 | `passport` | `...-passport:0.2.0` | 8000 | (none) | Deck-builder card game, on the Rooms SDK like gatechange |
 | `kiosk` | built from `./kiosk` (tag `airplanemode-kiosk:local`) | 8000 (`tvplayer.py`) | `kiosk-data` → `/data` (Jellyfin token), `/dev/snd` bind; `tmpfs` `/tmp` + `/run` | **Only with profile `hdmi`** (R6S). cage + Chromium showing TV Board on the HDMI port (polls admin `/api/tv-out`, decision 0031), and the TV player: films in mpv, `/api/tv/*`, Jellyfin cast target (decision 0032). `devices: /dev/dri`, not privileged |
-| `wayfarer` | `...-wayfarer:0.2.1` | 8000 | `wayfarer-data` (scores.json) | Trivia; question bank pre-built from the guide's ZIM and baked into the image |
+| `wayfarer` | `...-wayfarer:0.2.2` | 8000 | `wayfarer-data` (scores.json) | Trivia; question bank pre-built from the guide's ZIM and baked into the image |
 | `couch` | `...-couch:0.2.4` | 8000 | (none) | Therapist simulator (uses LLM, streams SSE); stores nothing |
 
 Internal service-to-service calls use Docker DNS names: apps → `http://llm:8080` (via

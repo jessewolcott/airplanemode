@@ -180,7 +180,7 @@ Done and pushed (CI green):
   (prunes old `.bad-*` copies). Screenshots retaken after these changes. Checked in headless
   Chromium at phone and desktop size, and by Jesse on a real phone against the local dev stack
   (looked good); not yet on the R6S.
-- **Current releases** (pinned in `compose.yaml`): Dark Light 0.3.2, Drop 0.3.0, Guide 0.1.2,
+- **Current releases** (pinned in `compose.yaml`): Dark Light 0.3.2, Drop 0.3.0, Guide 0.1.3,
   Cinema 0.3.0, QuickShot 0.1.3, Doom 0.1.1, Gate Change 0.2.0, Passport 0.2.0, Wayfarer 0.2.2 (daily flight on the phone's date),
   The Couch 0.2.4, TV Board 0.1.1, First aid 0.1.0.
 - Every repo has checked-in `llm/` notes ("how it's built", for LLMs and engineers), kept out of
@@ -188,6 +188,9 @@ Done and pushed (CI green):
 - GL.iNet lite profile without the model apps (decision 0017).
 - Shared model switched to Gemma 4 E2B after comparing six models (decision 0018); the three
   model apps' prompts and checks retuned for it, with an eval in each repo (decision 0020). Released: Dark Light 0.3.2, Guide 0.1.2, The Couch 0.2.4.
+- Guide airport questions (Guide 0.1.3): a question naming "<name> airport" gets that airport's
+  own article first, its "Ground transportation" counts as the way in, and passages about another
+  airport rank lower. Eval: 44 right + 1 honest of 45 (was 9 wrong), 19 right of 21.
 - Who's who (decision 0021): name + emoji per device on the landing page, `GET/PUT/DELETE
   /api/me`, recognised by MAC (DHCP lease) and the `am_who` cookie; names in the admin's
   device list. Plan agreed 2026-11-22 (`docs/app-ideas.md` "Planned"): next TV mode on the R6S's HDMI (the kiosk), then Jellyfin on the hotel TV
@@ -258,15 +261,12 @@ Done and pushed (CI green):
 
 Open follow-ups:
 1. Work through `docs/testing.md` → *On the device: checklist* once hardware arrives.
-2. Prompts rechecked on Gemma 4 E2B (decision 0020; each model app has an eval to rerun). Left:
-   the Guide still answers from a passage about another airport/route when the passages lack
-   the answer (12/66 samples): fix it in retrieval.
-3. Measure model tokens/s on the R6S (record it in a new decision), try the QAT Q4_0 build, and
+2. Measure model tokens/s on the R6S (record it in a new decision), try the QAT Q4_0 build, and
    maybe spike RKLLM (NPU).
-4. Home VPN: bypass the tunnel automatically for hotel sign-in pages (decision 0010).
-5. Narrow the restricted login's `network`/`firewall` write access (decision 0008
+3. Home VPN: bypass the tunnel automatically for hotel sign-in pages (decision 0010).
+4. Narrow the restricted login's `network`/`firewall` write access (decision 0008
    consequences) if it ever matters.
-6. Get a native speaker to review the homepage translations (Vietnamese and Japanese first),
+5. Get a native speaker to review the homepage translations (Vietnamese and Japanese first),
    and First aid's phrases (`../airplanemode-firstaid/data/phrases.json`).
-7. First aid: copy the US embassy addresses/phones for DE, IT, PT, NL, JP, VN, TH, AU from each
+6. First aid: copy the US embassy addresses/phones for DE, IT, PT, NL, JP, VN, TH, AU from each
    embassy's Contact page by hand (the sites refuse automated requests), then empty `unchecked`.

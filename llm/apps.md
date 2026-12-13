@@ -17,7 +17,7 @@ Authoritative rules: `docs/app-contract.md`. Background: decisions 0001, 0005, 0
 | `passport` | `airplanemode-passport:0.2.0` | no | none (rooms in memory) | admin (`ADMIN_URL`, who's who) | Deck-builder, on the Rooms SDK like gatechange |
 | `wayfarer` | `airplanemode-wayfarer:0.2.2` | no | `wayfarer-data` (scores.json) | guide (link only, from the browser) | Trivia bank pre-built from the guide's ZIM, shipped in the image. The daily round follows the phone's date (`TZ` only as a fallback) |
 | `couch` | `airplanemode-couch:0.2.4` | yes (optional) | none (chat stays in the browser) | llm | Therapist simulator (six therapists), streams SSE; fixed safety check before the model |
-| `guide` | `airplanemode-guide:0.1.2` | yes (optional) | `guide-data` (~260 MB) | llm | Wikivoyage offline + "ask the guide" |
+| `guide` | `airplanemode-guide:0.1.3` | yes (optional) | `guide-data` (~260 MB) | llm | Wikivoyage offline + "ask the guide" |
 
 Images are `ghcr.io/jessewolcott/airplanemode-<id>:<semver>`, built for arm64 (+amd64) by
 each app repo's CI on a `v*` tag. Pushing release tags publishes images, so ask before doing it.

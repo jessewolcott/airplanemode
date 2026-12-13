@@ -34,7 +34,7 @@ Defined in `compose.yaml`. Only `proxy` publishes a port.
 | `tv` | `...-tv:0.1.1` | 8000 | `tv-data` (board.json) | TV Board: who's home (`/api/home`), notes, reservations, Drop `TV` folder slideshow at `/tv/screen` |
 | `firstaid` | `...-firstaid:0.1.0` | 8000 | `firstaid-data` (~175 MB WikiMed) | First aid: hand-checked emergency numbers/embassies/phrases, WikiMed; asks admin `/api/where` (decision 0030) |
 | `doom` | `...-doom:0.1.1` | 8000 (busybox httpd) | (none) | Static files: PrBoom+ in WebAssembly runs in the browser. Reads Drop WADs from the browser |
-| `guide` | `...-guide:0.1.2` | 8000 | `guide-data` (~260 MB Wikivoyage) | Offline travel guide (uses LLM) |
+| `guide` | `...-guide:0.1.3` | 8000 | `guide-data` (~260 MB Wikivoyage) | Offline travel guide (uses LLM) |
 | `gatechange` | `...-gatechange:0.2.0` | 8000 | (none) | Colour/number card game: rooms + long-poll + bots, in memory, on the Rooms SDK |
 | `passport` | `...-passport:0.2.0` | 8000 | (none) | Deck-builder card game, on the Rooms SDK like gatechange |
 | `kiosk` | built from `./kiosk` (tag `airplanemode-kiosk:local`) | 8000 (`tvplayer.py`) | `kiosk-data` → `/data` (Jellyfin token), `/dev/snd` bind; `tmpfs` `/tmp` + `/run` | **Only with profile `hdmi`** (R6S). cage + Chromium showing TV Board on the HDMI port (polls admin `/api/tv-out`, decision 0031), and the TV player: films in mpv, `/api/tv/*`, Jellyfin cast target (decision 0032). `devices: /dev/dri`, not privileged |

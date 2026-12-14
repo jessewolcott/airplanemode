@@ -36,7 +36,8 @@ What each test covers:
 | `test_router_changes_are_serialized` | The supervisor tick waits for an admin change holding `router_lock` |
 | `test_offline_popup_waits_during_join` | No popup inside grace periods. Popup only after both join attempts fail |
 | `test_wireguard_config_parsing` | Parser happy path (IPv6 endpoint, DNS search domain dropped). 7 bad configs rejected |
-| `test_vpn_api` | VPN CRUD. Keys never returned. `/api/status` vpn fields. VPN on behind a portal → offline. VPN off → captive. Enabling a missing VPN gives 400 |
+| `test_vpn_api` | VPN CRUD. Keys never returned. `/api/status` vpn fields (incl. `signin`). VPN on behind a portal → offline. VPN off → captive. Enabling a missing VPN gives 400 |
+| `test_signin_window` | Decision 0033 (fake clock via `signin_check(now)`): one stuck tick isn't enough, the second opens the window (`/api/status`: captive, `vpn.signin`, `enabled` still true); signing in closes it at once from `/api/status`'s probe; no sign-in page → closes and that network stays quiet for `SIGNIN_QUIET`; closes after `SIGNIN_MAX` and when the uplink goes; the admin switch (`PUT /api/admin/vpn/signin`) closes it and keeps it shut; a VPN that's off or a split tunnel is never touched |
 | `test_devices_pause` | `you` from X-Forwarded-For, pause/resume, multicast MAC gives 400 |
 | `test_lost_and_found` | `here` null before a sample; all here with `since`; one leaves → listed last with `last_seen`; a 1-minute blip keeps `since`, an 11-minute gap starts a new visit; expired lease still named from `host`; pruned after `SEEN_KEEP_DAYS`; refused station list keeps history and shows `here: null`; mock world `away` by name; clear history |
 | `test_whos_home` | Decision 0027: `tracking: false` before a sample; named people whose phone is here, sorted; opting out (`on_tv: false`) sticks across renames; a phone leaving drops off |
@@ -68,9 +69,14 @@ docker run --rm --network airplanemode -v "$PWD/admin:/app:ro" \
 The `airplanemode` network exists when the stack (dev or prod) is up. Use a throwaway
 container, never a real router.
 
+Since decision 0033 `network`/`firewall` changes go through the router helper even as root, so
+the root run first installs `router/rpcd-airplanemode.sh` (with `@LAN_IP@`/`@HTTP_PORT@` filled
+in) as `/usr/libexec/rpcd/airplanemode` and restarts rpcd (recipe in `docs/testing.md`).
+
 The restricted-login variant uses a **fresh** container. It copies `scripts/router-setup.sh`,
-the ACL and `hardware/nanopi-r6s.env` (as `.env`) into `/opt/airplanemode`, runs the script, reads
-`ROUTER_PASSWORD` from that `.env`, and runs the test with `ROUTER_USER=airplanemode`.
+the ACL, the helper and `hardware/nanopi-r6s.env` (as `.env`) into `/opt/airplanemode`, runs the
+script (`SKIP_WIREGUARD=1`), reads `ROUTER_PASSWORD` from that `.env`, and runs the test with
+`ROUTER_USER=airplanemode`.
 
 Checks, in order: overview. Bad password → RouterError. Join an open network (STA + wwan
 metric 20 + wan zone). Re-join with key + MAC, then without the MAC (option removed, zone not
@@ -78,13 +84,20 @@ duplicated). `upstream_status` returns in < 8 s (it doesn't hang). Leave. Save/a
 hotspots + the lockout guard. Changes visible from a fresh session (committed). Scan fails cleanly
 without radios. Ethernet status doesn't hang. Popup on (DNS + DNAT, idempotent) and off (other DNS entries kept).
 Devices + pause rule. Counters don't hang. VPN set (interface/peer/zone/forwarding, `_vpn` pause rule,
-keys hidden), PSK removed on re-save, disable, status. Unpause removes both rules. Remove the VPN
-(the `_vpn` rule removed, the wan rule kept). With a non-root user, **11 denied calls**:
+keys hidden), PSK removed on re-save, disable, status. Sign-in window: a VPN that's off is never
+paused; opening is idempotent; `amvpn` disabled + `airplanemode_signin`, the web/block rules
+(TCP 80 443 ACCEPT, all REJECT to wan); a device paused meanwhile gets its rule *before* the
+sign-in rules; closing restores the tunnel and drops the rules; `set_vpn_enabled(False)` ends a
+window too. The helper refuses bad MACs (incl. `; reboot`), keys, addresses and hosts, and a
+refused call changes nothing. Unpause removes both rules. Remove the VPN
+(the `_vpn` rule removed, the wan rule kept). With a non-root user, **15 denied calls**:
 `file exec`, `file read /etc/shadow`, `uci get system`, `uci get rpcd`, `uci set dropbear`,
 `uci set system`, `system board`, `rc init`, `luci-rpc getBoardJSON`,
-`luci.wireguard generateKeyPair`, `network.device set_state`.
+`luci.wireguard generateKeyPair`, `network.device set_state`, and direct `uci set`/`add` on
+`firewall` and `uci set`/`delete` on `network`.
 
-Last recorded run: 2026-11-21, all pass. In an unprivileged container **netifd hangs**, so live
+Last recorded run: 2026-12-13 (restricted login, decision 0033), all pass. `fw4 print` plus
+`nft -c` accepted the ruleset with the VPN zone, a pause rule, the popup and an open window. In an unprivileged container **netifd hangs**, so live
 link state, `network reload` and Wi-Fi reloads can't be verified there. That's an environment
 limit, not a bug. To check generated firewall rulesets: `fw4 print`, then `nft -c -f` in a container
 with `--cap-add NET_ADMIN`.
@@ -166,6 +179,8 @@ connect + wwan address, `uci apply` reloads radios, real captive portal + shared
 passthrough popup, admin DNS gives captive (not offline), offline popup on iPhone/Android +
 `fw4 print`, auto-join between networks, Ethernet first (`ip route` metrics), MAC clone,
 hotspot change survives reboot, **8080 not reachable from the upstream side**, a real VPN
-(handshake, home IP, no leak, DNS, Docker traffic), VPN behind a sign-in page, devices +
+(handshake, home IP, no leak, DNS, Docker traffic), VPN behind a sign-in page (the sign-in
+window opens, only web gets out, the tunnel comes back after sign-in; how long netifd takes),
+the router helper (`ubus -v list airplanemode` on FriendlyWrt and GL.iNet), devices +
 pause (also with the VPN), data use accuracy, model tokens/s (update decision 0003),
 temperature/power. Keep this list current when behaviour changes.

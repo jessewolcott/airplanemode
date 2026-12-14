@@ -9,7 +9,8 @@
 | Hotspot clients → admin | `ADMIN_PASSWORD` (random 16 chars from update.sh, or `dev` in dev). Session cookie `am_admin`: random 32-byte token, `HttpOnly`, `SameSite=Strict`, 12 h, in memory only. Login checks run one at a time with a 1.5 s delay on failure (throttling). `hmac.compare_digest`. |
 | CSRF | Every non-GET admin request needs `X-AirplaneMode: 1`, which a cross-site form can't set. Plus SameSite=Strict. |
 | Apps → admin identity | Apps receive the browser's `am_admin` cookie (same origin). They may only forward it to `/api/admin/session` (200/401) and must check its format first. An app can't use the cookie for anything else unless it's malicious. Apps are trusted code pinned by version. |
-| Admin service → router | rpcd login `airplanemode` with the ACL in `router/`: uci on wireless/network/firewall/dhcp + a few status reads. No `file`, `system`, `rc`, other configs, or key generation. The password is random, 24 chars, stored on the router as a hash, and in `.env` (mode 600). **Root's password is never stored.** Remaining risk: write access to `network`/`firewall` is per-config, not per-section, so a compromised admin could rearrange interfaces/zones (decision 0008, open follow-up #5). |
+| Admin service → router | rpcd login `airplanemode` with the ACL in `router/`: uci reads on wireless/network/firewall/dhcp, uci writes on wireless/dhcp only, a few status reads, and the router helper's seven methods (`router/rpcd-airplanemode.sh`, decision 0033) for `network`/`firewall`. The helper touches only AirplaneMode's own sections and checks every value. No `file`, `system`, `rc`, other configs, or key generation. The password is random, 24 chars, stored on the router as a hash, and in `.env` (mode 600). **Root's password is never stored.** Remaining risk: a compromised admin service can still point the VPN at an endpoint of its choice, pause devices or open a sign-in window, and rearrange hotspots/DHCP; it can't touch other interfaces, zones or rules, or open ports from `wan`. |
+| Sign-in window (decision 0033) | While it's open (≤ 15 min, usually until someone signs in), web traffic (TCP 80/443) from the hotspot goes out around the full-tunnel VPN, unencrypted, and DNS comes from the hotel; everything else is refused. Pause rules still come first. The admin can switch it off (strict kill switch again). |
 | Kiosk → host (decision 0031) | Not privileged: only `/dev/dri` is passed in. Root inside only for seatd and the render group; cage and Chromium run as `kiosk`. Chromium's own sandbox is off (no user namespaces in the container); a managed policy allows only `http://proxy` and turns off downloads, devtools, sign-in, sync, passwords, geolocation, camera/mic. `/api/tv-out` is public but read-only; `page` and `tz` are re-checked by pattern in `run.sh` before use. |
 | TV player (decision 0032) | Phones may only play Drop's files (`/drop/api/files/<16 hex>`), fetched from `http://proxy`: no URL from a phone reaches mpv. Controls are validated (finite numbers, known track ids). Anyone on the hotspot can steer the TV (like Sync Watch); the phones ask before replacing someone's film. Jellyfin: admin-only sign-in (admin session via `/api/admin/session`), only the access token is stored (`kiosk-data`, 0600), never the password; sign-out revokes it. Jellyfin item ids are pattern-checked. |
 | Admin service → host | Unprivileged container: no host network, no Docker socket, no config mounts. So it can't stop hidden apps (decision 0013). |
@@ -29,12 +30,19 @@
   timeouts, and `router-setup.sh` wraps restarts in a hand-rolled 60 s timeout (busybox may lack
   `timeout`).
 - **`uci commit` is refused for ubus sessions.** Use `uci apply {"rollback": false}`. Status 5
-  ("no data") from apply just means nothing was staged.
+  ("no data") from apply just means nothing was staged. (The router helper runs as root, so it
+  commits `network`/`firewall` itself, from a private save dir.)
 - **One shared ubus session.** `uci apply` applies everything staged in it, hence `router_lock`.
 - **fw4 DNAT to a port needs a protocol + port match** (`proto tcp`, `src_dport 80`), or nftables
   rejects it.
 - **fw4 refuses the whole ruleset if any rule names a missing zone.** Remove `_vpn` pause rules
   with the VPN zone, and only add them while it exists.
+- **fw4 checks rules in config order.** Pause rules must come before the sign-in window's
+  `airplanemode_signin_web`, or a paused device could browse during a window; the helper moves
+  the sign-in rules to the end when it adds a pause rule.
+- **An old router setup.** The ACL and helper on the router only change when `router-setup.sh`
+  runs. Missing or old → "The router's AirplaneMode helper is missing or out of date"
+  (`update.sh` warns about it).
 - **Caddy rejects duplicate hosts in a `host` matcher.** That's why `localhost` and
   `{$LAN_IP:127.0.0.1}` are separate, and dev's `LAN_IP=127.0.0.1` mustn't be repeated.
 - **Docker containers on OpenWrt can't use the host resolver at 127.0.0.1**, so they fall back to public DNS,
@@ -56,6 +64,7 @@
 - **GL.iNet's repeater manager** fights with AirplaneMode over the STA config. Use one.
 - **Single Wi-Fi adapter:** STA + AP share a channel, and scanning briefly disrupts the hotspot (that only
   happens with no uplink).
-- **A VPN can't pass a captive portal.** The user must toggle the VPN off to sign in.
+- **A full-tunnel VPN can't pass a captive portal by itself.** The sign-in window pauses it
+  (decision 0033); with the window switched off, the user must toggle the VPN off to sign in.
 - Python 3.10 locally vs 3.12 in containers. Avoid 3.11+-only syntax in admin code if you
   want local tests to run (the current code uses `str | None` in pydantic models, which works on 3.10).

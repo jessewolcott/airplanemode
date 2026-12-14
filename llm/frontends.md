@@ -36,10 +36,12 @@ On load it refreshes when the URL has `?signed-in` (the mock portal redirects to
 `describe(d)` picks the title and detail, in this order:
 1. `internet == online`: "Online" / "Online via Ethernet", adding ", through your home VPN" when
    `vpn.enabled && vpn.connected`.
-2. `vpn.enabled && via && internet == offline`: "Waiting for the home VPN" (turn the VPN off, sign in,
-   turn it on).
-3. `captive`: "Sign-in needed".
-4. `joining`: "Connecting…" (joining a saved network).
+2. `vpn.signin && internet == captive`: "Sign-in needed", saying the home VPN is paused so you can
+   sign in (only web pages get through) and comes back on by itself (decision 0033).
+3. `vpn.enabled && via && internet == offline`: "Waiting for the home VPN" (if this Wi-Fi has a
+   sign-in page, the box pauses the VPN for it within a minute or so).
+4. `captive`: "Sign-in needed".
+5. `joining`: "Connecting…" (joining a saved network).
 5. `via` but offline: "No internet". Connected to the network, but it isn't reaching the internet.
 6. Else: "No internet". Not connected to any network.
 
@@ -96,8 +98,11 @@ Served by FastAPI at `/admin/` (`StaticFiles(html=True)`). It has a login card a
      how many are ticked.
 2. **Home VPN** (`#vpn`): the status dot/text from `GET /api/admin/vpn` (off / connected with
    handshake age and ↓↑ bytes / unknown state because luci-proto-wireguard is missing / on but not
-   connected, with the sign-in hint). Shows a note when it isn't a full tunnel. Toggle → `POST /api/admin/vpn/enabled` (reverts on
-   error). *Remove* → `DELETE`. A setup `<details>` with a textarea + file input → `PUT /api/admin/vpn
+   connected, with the sign-in hint / paused for a sign-in page, from `signin`). The on-but-not-connected
+   hint says the box pauses the VPN for a sign-in page when `signin_window && full_tunnel`, else to turn
+   it off, sign in, and turn it back on. Shows a note when it isn't a full tunnel. Toggle → `POST /api/admin/vpn/enabled` (reverts on
+   error). *Pause it for hotel sign-in pages* (`#vpnSignin`, shown only for a full tunnel, checked from
+   `signin_window`) → `PUT /api/admin/vpn/signin {enabled}` (reverts on error; decision 0033). *Remove* → `DELETE`. A setup `<details>` with a textarea + file input → `PUT /api/admin/vpn
    {config, enabled:true}`. The private key is never shown again.
 3. **Devices** (`#devices`): `GET /api/admin/devices`. Tags *this device* and *paused*; "here
    since" for devices on the hotspot. A pause/resume button → `POST /api/admin/devices/<mac>/pause`

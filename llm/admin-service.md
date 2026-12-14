@@ -1,40 +1,41 @@
 # Admin service (`admin/main.py`)
 
-A single FastAPI app (~1200 lines) plus two helper modules:
+A single FastAPI app (~1350 lines) plus two helper modules:
 - `admin/router.py`: router backends (OpenWrt over ubus, and a mock). See [router-control.md](router-control.md).
 - `admin/vpn.py`: WireGuard config parser. See [vpn-devices-usage.md](vpn-devices-usage.md).
 - `admin/static/index.html`: the admin panel. See [frontends.md](frontends.md).
 
-The module docstring (`main.py:1-55`) lists the endpoints.
+The module docstring (`main.py:1-57`) lists the endpoints.
 
 ## Layout of `main.py`
 
 | Lines | Part |
 |---|---|
-| 77-122 | Config from env vars (incl. `GEO_URL`, `GEO_EVERY`, `GEO_RETRY`, decision 0030; `DRM_DIR`, `TV_PAGE`, `BOX_TZ`, `TZ_RE`, `TZ_KEEP`, decision 0031); the known-networks list (`load_known`, `KNOWN`, `known_for`, decision 0029) |
-| 125-131 | `httpx.AsyncClient` + router backend selection |
-| 136 | `router_lock = asyncio.Lock()` |
-| 139-148 | `lifespan`: starts the supervisor task, flushes usage on shutdown. `FastAPI(docs_url=None, redoc_url=None, openapi_url=None)`, so there's no Swagger |
-| 151-153 | `RouterError` → HTTP 400 `{"detail": msg}` |
-| 156-223 | `Store`: `networks.json` |
-| 226-350 | `Supervisor` (see [supervisor.md](supervisor.md)) |
-| 353-400 | Lost & found: `Presence` (decision 0025) |
-| 403-460 | Where the box is: `parse_trace`, `Locator` (decision 0030; see [supervisor.md](supervisor.md#country-of-the-public-ip-locator)) |
-| 463-478 | `_supervise_forever`: supervisor tick, then presence, then locator |
-| 481-517 | Status cache, `probe()`, `vpn_summary()` |
-| 520-552 | The box's time zone from the phones: `phone_tz`, `note_tz`, `box_tz` (decision 0031) |
-| 555-582 | `GET /api/status` |
-| 585-636 | Sessions, login/logout, `require_admin`, `/api/admin/session` |
-| 639-699 | App menu: `profile_on`, `model_on`, `/api/apps`, `/api/admin/apps`, `PUT /api/admin/apps/{id}` |
-| 702-866 | Who's who: `/api/me` (decision 0021), `GET /api/home` (decision 0027); `GET /api/where` and `PUT /api/admin/where` (decision 0030) |
-| 869-917 | TV on the HDMI port: `hdmi_status`, `box_address`, `GET /api/tv-out`, `PUT /api/admin/tv-out` (decision 0031) |
-| 920-922 | `person_for_mac` (who's who names in the device list) |
-| 925-1064 | Wi-Fi: wifi overview, scan (known labels), known auto-join switch, upstream join/leave, autojoin, forget, hotspots |
-| 1067-1114 | Devices + pause + lost & found list |
-| 1117-1131 | Data use |
-| 1134-1171 | Home VPN |
-| 1174-1221 | Mock-only endpoints (`ROUTER_BACKEND=mock`) |
-| 1224 | `app.mount("/admin", StaticFiles(directory=static, html=True))` |
+| 79-128 | Config from env vars (incl. `GEO_URL`, `GEO_EVERY`, `GEO_RETRY`, decision 0030; `DRM_DIR`, `TV_PAGE`, `BOX_TZ`, `TZ_RE`, `TZ_KEEP`, decision 0031); the known-networks list (`load_known`, `KNOWN`, `known_for`, decision 0029) |
+| 131-137 | `httpx.AsyncClient` + router backend selection |
+| 142 | `router_lock = asyncio.Lock()` |
+| 145-154 | `lifespan`: starts the supervisor task, flushes usage on shutdown. `FastAPI(docs_url=None, redoc_url=None, openapi_url=None)`, so there's no Swagger |
+| 157-159 | `RouterError` → HTTP 400 `{"detail": msg}` |
+| 162-229 | `Store`: `networks.json` |
+| 232-357 | `Supervisor` (see [supervisor.md](supervisor.md)) |
+| 360-407 | Lost & found: `Presence` (decision 0025) |
+| 410-467 | Where the box is: `parse_trace`, `Locator` (decision 0030; see [supervisor.md](supervisor.md#country-of-the-public-ip-locator)) |
+| 469-559 | Home VPN vs. hotel sign-in pages: `SigninWindow`, `signin` (decision 0033; see [vpn-devices-usage.md](vpn-devices-usage.md#sign-in-window-decision-0033)) |
+| 562-582 | `_supervise_forever`: supervisor tick, then `signin.check` (under `router_lock`), then presence, then locator |
+| 585-622 | Status cache, `probe()`, `vpn_summary()` |
+| 625-657 | The box's time zone from the phones: `phone_tz`, `note_tz`, `box_tz` (decision 0031) |
+| 660-689 | `GET /api/status` |
+| 692-743 | Sessions, login/logout, `require_admin`, `/api/admin/session` |
+| 746-806 | App menu: `profile_on`, `model_on`, `/api/apps`, `/api/admin/apps`, `PUT /api/admin/apps/{id}` |
+| 809-973 | Who's who: `/api/me` (decision 0021), `GET /api/home` (decision 0027); `GET /api/where` and `PUT /api/admin/where` (decision 0030) |
+| 976-1024 | TV on the HDMI port: `hdmi_status`, `box_address`, `GET /api/tv-out`, `PUT /api/admin/tv-out` (decision 0031) |
+| 1027-1029 | `person_for_mac` (who's who names in the device list) |
+| 1032-1171 | Wi-Fi: wifi overview, scan (known labels), known auto-join switch, upstream join/leave, autojoin, forget, hotspots |
+| 1174-1221 | Devices + pause + lost & found list |
+| 1224-1238 | Data use |
+| 1241-1293 | Home VPN |
+| 1296-1343 | Mock-only endpoints (`ROUTER_BACKEND=mock`) |
+| 1346 | `app.mount("/admin", StaticFiles(directory=static, html=True))` |
 
 ## Configuration (env vars read by `main.py`)
 
@@ -61,10 +62,13 @@ The module docstring (`main.py:1-55`) lists the endpoints.
 | `OFFLINE_PORTAL` | `1` | `0` turns the offline popup off entirely |
 | `JOIN_GRACE` | `45` (dev: `6`) | Seconds to wait for a join to come up |
 | `PORTAL_AFTER_TICKS` | `2` | Down ticks before the popup turns on (`PORTAL_AFTER`) |
+| `SIGNIN_AFTER_TICKS` | `2` | Stuck ticks before the home VPN's sign-in window opens (`SIGNIN_AFTER`, decision 0033; not set in compose) |
 | `APPS_FILE` | `/config/apps.json` | Installed-apps catalogue (bind mount of `portal/apps.json`) |
 
 Constants: `MAX_TRIES = 2` failed joins, then skip for `RETRY_AFTER = 600` s.
-`SESSION_HOURS = 12`.
+`SESSION_HOURS = 12`. Sign-in window (decision 0033): `SIGNIN_MAX = 900` s open at most,
+`SIGNIN_GIVE_UP = 120` s if no sign-in page is ever seen, then `SIGNIN_QUIET = 600` s before
+that uplink is tried again.
 
 ## Concurrency: `router_lock`
 
@@ -72,7 +76,8 @@ The supervisor and HTTP handlers share **one** ubus session (`OpenWrtRouter.sid`
 `uci apply` applies *everything staged in that session*, so two interleaved changes could
 apply each other half-done. Every handler that changes the router does
 `async with router_lock:`, and `Supervisor.tick()` holds it for the whole tick
-(`main.py:315-317`). Handlers that only touch the local `Store` (autojoin, forget, app
+(`main.py:321-323`). `signin.check()` takes it right after the tick, and
+`signin.online_now()` (started by `/api/status`) takes it too. Handlers that only touch the local `Store` (autojoin, forget, app
 switches, usage reset) don't take it. Read-only handlers (wifi overview, scan, devices
 list, vpn summary, status) don't take it either. `test_router_changes_are_serialized` checks
 the ordering.
@@ -82,7 +87,7 @@ its tick.
 
 ## Store (`networks.json`)
 
-`Store(DATA_DIR / "networks.json")` (`main.py:157-223`). It's loaded at import time. A missing
+`Store(DATA_DIR / "networks.json")` (`main.py:163-229`). It's loaded at import time. A missing
 file is fine, and a corrupt file logs a warning and starts with defaults. `save()` writes
 `networks.tmp` with `indent=1`, `chmod 600`, then atomically replaces the real file. OS errors
 are logged, never raised.
@@ -102,6 +107,7 @@ are logged, never raised.
   "where": {"country": "PT", "at": 1763700000.0},  // public IP's country + when (decision 0030)
   "where_off": false,      // the admin turned the country lookup off
   "tv_out_off": false,     // the admin switched TV Board on the HDMI port off (decision 0031)
+  "vpn_signin_off": false, // the admin turned the home VPN's sign-in window off (decision 0033)
   "tz": {"zone": "Asia/Tokyo", "at": 1763700000.0}  // last time zone the phones agreed on (decision 0031)
 }
 ```
@@ -116,14 +122,14 @@ are logged, never raised.
 
 ## Authentication
 
-- Sessions are an in-memory dict `token → expiry` (`_sessions`, `main.py:587`). A token is
+- Sessions are an in-memory dict `token → expiry` (`_sessions`, `main.py:694`). A token is
   `secrets.token_urlsafe(32)` and lasts 12 h.
 - `POST /api/admin/login {password}`: 503 if `ADMIN_PASSWORD` is unset. It compares with
   `hmac.compare_digest` inside `_login_lock`, so only one check runs at a time, and a wrong
   password sleeps 1.5 s while holding the lock. Guessing can't be parallelised that way. Expired
   sessions are pruned. The response sets cookie `am_admin` with `HttpOnly`, `SameSite=Strict`,
   `Max-Age=43200`, `Path=/`. A wrong password gives 401 "Wrong password.".
-- `require_admin(request)` (`main.py:613`) is a dependency on every admin route:
+- `require_admin(request)` (`main.py:720`) is a dependency on every admin route:
   - a missing or expired cookie gives **401** "Please sign in." (and drops the token);
   - a non-GET request without the header `X-AirplaneMode: 1` gives **403** "Missing request header."
     That's the CSRF defence: cross-site form posts can't set custom headers.
@@ -199,12 +205,13 @@ Pydantic body errors are 422 (the panel shows "Check the fields and try again.")
 | `POST /api/admin/devices/{mac}/pause` | `{paused}` | Under the lock: `set_device_paused(mac, paused)` (`check_mac` in the backend, 400 on multicast or a bad format) |
 | `GET /api/admin/usage` | none | `{"current": supervisor.session, "linked": bool, "networks": [{name, rx, tx, first, last}]}`, newest first |
 | `DELETE /api/admin/usage` | none | Clears `usage`, zeroes the current session (keeps its name, resets `since`), saves |
-| `GET /api/admin/vpn` | none | `vpn_summary()`: `{"configured": false}` or `{configured, enabled, addresses, dns, endpoint, public_key, allowed_ips, full_tunnel, up, handshake_age, connected, rx, tx}`. **Never the private or preshared key.** |
+| `GET /api/admin/vpn` | none | `vpn_summary()`: `{"configured": false}` or `{configured, enabled, signin, addresses, dns, endpoint, public_key, allowed_ips, full_tunnel, signin_window, up, handshake_age, connected, rx, tx}`. `signin` = a sign-in window is open now; `signin_window` = the admin switch (not `vpn_signin_off`). **Never the private or preshared key.** |
 | `PUT /api/admin/vpn` | `{config: str, enabled=true}` | `parse_wg_conf(config)` first (400 with a message), then under the lock `set_vpn(cfg, enabled)`, bust |
-| `POST /api/admin/vpn/enabled` | `{enabled}` | Under the lock: `set_vpn_enabled`. 400 "No home VPN is set up yet." if none |
+| `POST /api/admin/vpn/enabled` | `{enabled}` | Under the lock: `set_vpn_enabled` (also ends an open sign-in window). 400 "No home VPN is set up yet." if none |
+| `PUT /api/admin/vpn/signin` | `{enabled: bool}` | Decision 0033: sets `vpn_signin_off = not enabled` and saves. Off also closes an open window (under the lock). Busts the cache, returns `{ok, enabled}` |
 | `DELETE /api/admin/vpn` | none | Under the lock: `remove_vpn()` |
 
-### Mock-only (`ROUTER_BACKEND=mock`, `main.py:1175-1221`), no auth
+### Mock-only (`ROUTER_BACKEND=mock`, `main.py:1297-1343`), no auth
 
 | Method + path | Does |
 |---|---|

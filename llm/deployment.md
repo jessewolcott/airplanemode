@@ -92,7 +92,11 @@ POSIX `sh`, `set -eu`. It `cd`s to the repo root.
    (default 192.168.2.1), `WAN_IFACE` (wan) and `HTTP_PORT` (8080) from `.env` via `envval`
    (the last matching line).
 1. **Restricted login.** It copies `router/rpcd-acl-airplanemode.json` →
-   `/usr/share/rpcd/acl.d/airplanemode.json` (mode 644). It generates a 24-char alphanumeric
+   `/usr/share/rpcd/acl.d/airplanemode.json` (mode 644). It checks that `LAN_IP` is an IPv4
+   address and `HTTP_PORT` a number (else exit 1), then installs the router helper
+   (decision 0033): `router/rpcd-airplanemode.sh` with `@LAN_IP@`/`@HTTP_PORT@` filled in by
+   `sed`, written to `/usr/libexec/rpcd/airplanemode.new`, `chmod 755`, moved into place. rpcd
+   picks it up at the restart in step 5. It generates a 24-char alphanumeric
    password from `/dev/urandom` and hashes it with `uhttpd -m` (the hash must start with `$`).
    It finds an existing `rpcd.@login[i]` with `username=airplanemode`, or adds one. It sets
    `username`, `password=<hash>`, resets the `read`/`write` lists to `airplanemode`, then runs
@@ -126,7 +130,8 @@ POSIX `sh`, `set -eu`. It `cd`s to the repo root.
    touches `/tmp/airplanemode-wifi-pending` (with `DEFER_WIFI_RELOAD=1`, set by the installer,
    which runs `wifi reload` at its end) or backgrounds `(sleep 10; wifi reload)`.
 
-Tested on OpenWrt 24.10 in Docker (idempotent, with the ACL enforced). *Untested* on FriendlyWrt
+Tested on OpenWrt 24.10 in Docker (idempotent, with the ACL and the helper). *Untested* whether
+FriendlyWrt's and GL.iNet's rpcd pick up the helper. *Untested* on FriendlyWrt
 hardware: it needs `uhttpd` for both `/ubus` and `uhttpd -m`. If a build serves LuCI with
 nginx, check where `/ubus` lives.
 
@@ -138,6 +143,10 @@ nginx, check where `/ubus` lives.
 3. It warns if there's no `ROUTER_PASSWORD` (the admin can show status but can't change settings), or
    if `ROUTER_USER=root` (run router-setup.sh).
 4. `git pull --ff-only` (a warning on failure, then it uses the local copy).
+   If the router has the ACL installed and `.env` says `ROUTER_USER=airplanemode`, it compares the
+   repo's ACL and helper with the router's (`cmp`; the helper without its `LAN_IP=`/`HTTP_PORT=`
+   lines). If either differs or the helper is missing, it warns to run `sh scripts/router-setup.sh`
+   once as root (until then some admin panel changes fail). Decision 0033.
    If `.env`'s `COMPOSE_PROFILES` has `hdmi` but the box has no `/dev/dri`, it warns and exports
    `COMPOSE_PROFILES` without `hdmi` for this run (decision 0031).
 5. `docker compose pull --ignore-buildable`, then `docker compose up -d --build --remove-orphans`.

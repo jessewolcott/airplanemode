@@ -1,13 +1,15 @@
 # Supervisor, captive-portal probing and the offline popup
 
-Decision 0009 (supervisor) and 0007 (captive portal). Code: `admin/main.py:226-582`.
+Decision 0009 (supervisor) and 0007 (captive portal). Code: `admin/main.py:232-689`.
 
 ## The loop
 
-`lifespan` starts `_supervise_forever()` unless `SUPERVISE_INTERVAL <= 0` (`main.py:141`).
-It sleeps 3 s, then repeats forever: `await supervisor.tick()`, then `presence.track()` (lost
-& found) and `locator.check(supervisor.last["linked"])` (country of the public IP), each in its
-own try/except that logs, then sleep `SUPERVISE_INTERVAL` (30 s in production, 5 s in dev). Ticks are therefore at least 30 s
+`lifespan` starts `_supervise_forever()` unless `SUPERVISE_INTERVAL <= 0` (`main.py:147`).
+It sleeps 3 s, then repeats forever: `await supervisor.tick()`, then
+`signin.check(last["linked"], last["uplink"])` under `router_lock` (the home VPN's sign-in
+window, decision 0033; see [vpn-devices-usage.md](vpn-devices-usage.md#sign-in-window-decision-0033)),
+then `presence.track()` (lost & found) and `locator.check(supervisor.last["linked"])` (country
+of the public IP), each in its own try/except that logs, then sleep `SUPERVISE_INTERVAL` (30 s in production, 5 s in dev). Ticks are therefore at least 30 s
 apart plus however long the tick takes.
 
 `tick(now=None)` takes `router_lock` for the whole tick, then `_tick(now)`. `now` defaults
@@ -21,11 +23,11 @@ to `time.monotonic()`. The tests pass fake times (`tick(0)`, `tick(30)`, ...).
 | `grace_until` | Monotonic time until which we wait for that join (`JOIN_GRACE`, 45 s) |
 | `fails` | `ssid → (count, since)`: failed joins |
 | `down_ticks` | Consecutive ticks with no uplink |
-| `last` | Last tick summary `{linked, ethernet, wifi, action, joining}` (shown in the admin panel) |
+| `last` | Last tick summary `{linked, ethernet, wifi, uplink, action, joining}` (shown in the admin panel). `uplink` = `"ethernet"` or the Wi-Fi SSID (the sign-in window keys its quiet time on it) |
 | `counters` | Last byte counters per uplink (`ethernet`/`wifi`) |
 | `session` | Data used on the current primary uplink: `{name, rx, tx, since}` |
 
-## One tick (`_tick`, `main.py:319-347`)
+## One tick (`_tick`, `main.py:325-354`)
 
 ```
 eth  = router.ethernet_status()        # network.interface status wan
@@ -52,12 +54,12 @@ last = {...}; if action: log + _bust()
 Notes:
 - "Linked" means a **link** (the interface is up), not "internet works". A connected-but-captive
   hotel network counts as linked. That's the point: the popup must never cover a real sign-in page.
-- `set_offline_portal(False)` runs on every linked tick. It's idempotent (reads dhcp+firewall
-  and applies only if something changed).
+- `set_offline_portal(False)` runs on every linked tick. It's idempotent (reads dhcp, calls the
+  router helper's `portal`, and changes only what differs).
 - Ethernet doesn't stop the Wi-Fi STA. Both can be up, and route metrics pick Ethernet.
   Auto-join only runs with **no** uplink, so with a cable in, the box doesn't go hunting.
 
-## Auto-join (`_autojoin`, `main.py:279-313`)
+## Auto-join (`_autojoin`, `main.py:285-319`)
 
 Returns a short action string (or `None`):
 
@@ -106,7 +108,7 @@ link drops), and later than that if joins are being tried. The test
 `test_offline_popup_waits_during_join` checks that: two failed joins of a wrong-key network,
 then the popup.
 
-## Captive-portal probe (`probe()`, `main.py:489-503`)
+## Captive-portal probe (`probe()`, `main.py:593-607`)
 
 - Mock: `router.internet()`, `login_url="/api/mock/portal"` if captive.
 - Real: `GET PROBE_URL` (default `http://connectivitycheck.gstatic.com/generate_204`),
@@ -120,7 +122,7 @@ then the popup.
 
 ## `/api/status`
 
-`main.py:555-582`. It recomputes when `?refresh=1`, empty, or older than 10 s:
+`main.py:660-689`. It recomputes when `?refresh=1`, empty, or older than 10 s:
 
 1. `supervisor.links()` (ethernet + upstream status). On a `RouterError` both are
    `{"connected": None}`.
@@ -128,12 +130,13 @@ then the popup.
    all** it skips the probe and says `offline`. While the popup is on, dnsmasq answers every name
    with `10.255.255.1`, so a probe would loop back to Caddy.
 3. `via` = `ethernet` if eth is connected, else `wifi` if wifi is connected, else `null`.
-4. `vpn_summary()` (errors give `{"configured": false}`). Only `configured, enabled, connected`
-   are exposed.
+4. `vpn_summary()` (errors give `{"configured": false}`). Only `configured, enabled, connected,
+   signin` are exposed. If the probe says `online` while a sign-in window is open,
+   `signin.online_now()` is started in the background to close it at once.
 5. Response:
 
 ```jsonc
-{"vpn": {"configured": true, "enabled": true, "connected": false},
+{"vpn": {"configured": true, "enabled": true, "connected": false, "signin": false},
  "internet": "online" | "captive" | "offline",
  "login_url": "http://..." | null,
  "via": "ethernet" | "wifi" | null,
@@ -155,7 +158,8 @@ button without knowing the address.
 
 1. Supervisor: 2 down ticks, no grace → `router.set_offline_portal(True)`.
 2. Router: dnsmasq `address=/#/10.255.255.1` (every name resolves to a fake address; more
-   specific entries like `/airplane.mode/LAN_IP` still win). fw4 redirect
+   specific entries like `/airplane.mode/LAN_IP` still win). fw4 redirect (written by the router
+   helper's `portal` method)
    `airplanemode_portal`: from lan, tcp, dst 10.255.255.1 port 80 → DNAT `LAN_IP:HTTP_PORT`.
    On real OpenWrt 24.10 this generated `ip daddr 10.255.255.1 tcp dport 80 dnat 192.168.2.1:8080`
    in `dstnat_lan`, and `nft -c` accepted it.
@@ -171,7 +175,7 @@ checking `fw4 print` for `jump dstnat_lan`).
 
 The admin panel's `GET /api/admin/wifi` reports `offline_popup` (from `portal_mode()`).
 
-## Data-use counting (`count_usage`, `main.py:237-264`)
+## Data-use counting (`count_usage`, `main.py:243-270`)
 
 Runs at the end of each **linked** tick:
 1. `router.uplink_counters()` gives `{"ethernet": {rx, tx}, "wifi": {rx, tx}}` for the uplinks that are up.

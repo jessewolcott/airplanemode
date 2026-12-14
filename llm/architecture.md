@@ -94,12 +94,12 @@ matters, and Caddy sorts `redir` before `handle`:
    Then `handle /api/*` and
    `handle /admin/*` → `reverse_proxy admin:8000` **without** stripping, so FastAPI sees
    `/api/...` and `/admin/...`. FastAPI serves `/admin/` from `admin/static/` via
-   `StaticFiles(html=True)` (`main.py:1224`).
+   `StaticFiles(html=True)` (`main.py:1346`).
 4. **Fallback** `handle { root * /srv/portal; file_server }`: the landing page
    (`index.html`), `apps.json`, `icon.svg`, `apple-touch-icon.png`.
 
 Caddy's `reverse_proxy` sets `X-Forwarded-For` from the real peer. The admin service's
-`client_ip()` (`main.py:1072`) takes the **last** entry, which is the one Caddy appended. It's used for
+`client_ip()` (`main.py:1179`) takes the **last** entry, which is the one Caddy appended. It's used for
 the "this device" marker on the devices list.
 
 After editing the `Caddyfile` in dev, restart the proxy
@@ -114,8 +114,9 @@ calls) + HTTP probe to `PROBE_URL`.
 
 **Admin change (e.g. join a network):** admin panel JS → `POST /api/admin/upstream` with
 cookie `am_admin` + header `X-AirplaneMode: 1` → `require_admin` → validate → `router_lock`
-→ `OpenWrtRouter.join` → ubus `uci get/add/set/delete` → `uci apply` → OpenWrt reloads
-wireless/network/firewall → store remembers network → supervisor grace period set.
+→ `OpenWrtRouter.join` → ubus `airplanemode uplink` (the router helper: `wwan` + wan zone, committed
+and reloaded by the helper) → ubus `uci get/add/set/delete` on `wireless` → `uci apply` → OpenWrt
+reloads wireless → store remembers network → supervisor grace period set.
 
 **Travel (no uplink):** supervisor tick (every 30 s) → no link → scan the upstream radio →
 join the strongest saved network → 45 s grace. After 2 down ticks and no grace →
@@ -124,6 +125,9 @@ join the strongest saved network → 45 s grace. After 2 down ticks and no grace
 **Hotel sign-in:** the box joins the hotel SSID → probe gets a redirect or a 200 page →
 `/api/status` says `captive` with `login_url` → landing page shows "Open the sign-in page" →
 the user signs in through the box → "I've signed in" calls `/api/status?refresh=1` → `online`.
+With a full-tunnel home VPN on, the probe sees the page or nothing; after 2 such ticks the
+supervisor opens a sign-in window (decision 0033): the tunnel is paused, only TCP 80/443 goes out,
+the landing page shows "Sign-in needed", and the first `online` probe brings the tunnel back.
 
 ## Data on disk
 
@@ -131,8 +135,9 @@ the user signs in through the box → "I've signed in" calls `/api/status?refres
 |---|---|
 | `.env` (repo root on the box, mode 600, git-ignored) | Copied from `hardware/<device>.env`, plus `ROUTER_USER`/`ROUTER_PASSWORD` (written by `router-setup.sh`) and `ADMIN_PASSWORD` (written by `update.sh`). **Never** root's password. |
 | `admin-data` volume → `/data/networks.json` (mode 600) | Admin service settings. Fields: `networks` (saved upstream networks *with keys*), `paused` (auto-join paused), `usage` (data use per network), `hidden_apps`. See [admin-service.md](admin-service.md#store-networksjson). |
-| Router `/etc/config/{wireless,network,firewall,dhcp}` | Hotspots, upstream STA, wwan, VPN interface + peer + zone (private key here), pause rules, popup DNS + DNAT. |
+| Router `/etc/config/{wireless,network,firewall,dhcp}` | Hotspots, upstream STA, wwan, VPN interface + peer + zone (private key here), pause rules, sign-in window mark + rules, popup DNS + DNAT. |
 | Router `/etc/config/rpcd` + `/usr/share/rpcd/acl.d/airplanemode.json` | The restricted login (password hash) and its ACL. |
+| Router `/usr/libexec/rpcd/airplanemode` | The router helper (`router/rpcd-airplanemode.sh` with `LAN_IP`/`HTTP_PORT` filled in): the login's only way to change `network`/`firewall` (decision 0033). |
 | `models` volume | llama.cpp's GGUF cache (`LLAMA_CACHE=/models`). |
 | App volumes (`drop-data`, `cinema-data`, `quickshot-data`, `guide-data`, `wayfarer-data`) | Owned by the apps. See their repos. |
 | `caddy-data` | Caddy state (unused with auto_https off, kept for completeness). |

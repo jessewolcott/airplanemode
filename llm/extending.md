@@ -31,9 +31,11 @@ The restricted login only allows what `router/rpcd-acl-airplanemode.json` lists.
 a new ubus object/method or a new uci config:
 
 1. Add it to the ACL (`read` for getters, `write` for setters; uci configs go in the `uci` lists).
-   Keep it as narrow as possible.
-2. Re-run `sh scripts/router-setup.sh` on the router. It reinstalls the ACL, restarts rpcd and
-   rotates the password. Tell users to do this when they update.
+   Keep it as narrow as possible. **Never add `network` or `firewall` to the `write` uci list**
+   (decision 0033): a change there is a new method in the router helper instead (next section).
+2. Re-run `sh scripts/router-setup.sh` on the router. It reinstalls the ACL and the helper,
+   restarts rpcd and rotates the password. `update.sh` warns when the router's copies differ
+   from the repo's; tell users to re-run it when they update.
 3. Update the denied-calls list in `admin/tests/test_openwrt_live.py` if the new permission
    overlaps something that was explicitly denied. Add positive checks for the new call.
 4. Run the live test as root **and** as the restricted user against a fresh
@@ -41,11 +43,27 @@ a new ubus object/method or a new uci config:
 5. Update the tables in README's security notes / decision 0008 lineage (via a new decision
    if the scope changes meaningfully).
 
-New uci sections: give them a fixed name with the `airplanemode_` prefix (use `_put()` for
-create-or-update and `_delete_sections()` for removal). Add the name to the owned-sections list in
+New uci sections: give them a fixed name with the `airplanemode_` prefix. Add the name to the owned-sections list in
 `CLAUDE.md` and [router-control.md](router-control.md). Never point a firewall rule at a zone that may not exist.
 Check generated rulesets with `fw4 print` plus `nft -c -f` (container with `--cap-add NET_ADMIN`).
-Save via `_apply()`, never `uci commit`.
+`wireless`/`dhcp`: save via `_apply()`, never `uci commit`.
+
+## A new network/firewall change (the router helper)
+
+The login can't write `network` or `firewall`; `router/rpcd-airplanemode.sh` does it as root.
+
+1. Add a method `m_<name>` to the helper: fixed section and option names, every value from the
+   caller checked (`is_mac`, `is_key`, `is_cidr`, `is_host`, `is_num`, ...) and `fail "..."` on
+   bad input, before anything is staged. Use its `section`/`opt`/`list`/`drop`/`rule` helpers so
+   `changed` is reported right. Add it to the `list` answer and the `call` case.
+2. Add the method to the ACL's `airplanemode` write list.
+3. Call it from `OpenWrtRouter` with `self._helper("<name>", {...})` (no `_apply()`: the helper
+   commits and reloads). Add the same method to `MockRouter`.
+4. Keep the section names in step with the constants in `admin/router.py`. Mind rule order (fw4
+   goes top to bottom: pause rules before the sign-in window's).
+5. Live test: positive checks, a bad-input refusal ("a refused call changes nothing"), and
+   `fw4 print` + `nft -c` on the result. Then re-run `router-setup.sh` (steps above).
+6. Keep it POSIX `sh` + `jshn` (GL.iNet firmware is too old for ucode plugins), LF endings.
 
 ## A new app
 
@@ -68,10 +86,14 @@ To have Drop offer it, add `opens`.
 
 - Keep the invariants: the popup only with **no uplink at all**, after `PORTAL_AFTER` ticks, never
   inside a join grace period, off immediately on any link. Never auto-join unsaved networks.
-  Ethernet first via route metrics (VPN 5 < wan 10 < wwan 20).
+  Ethernet first via route metrics (VPN 5 < wan 10 < wwan 20). The sign-in window only for a
+  full tunnel that's on, only while the admin switch is on, and it always closes by itself
+  (online, uplink gone, `SIGNIN_MAX`, `SIGNIN_GIVE_UP`).
 - The tick holds `router_lock` for its whole duration. Keep ticks short (status calls use 5 s
   timeouts).
-- Test with the fake clock: `tick(now)` in `test_admin.py`, and `reset_world()` first.
+- `signin.check()` runs after the tick in `_supervise_forever`, taking `router_lock` itself.
+- Test with the fake clock: `tick(now)` in `test_admin.py` (and `signin_check(now)` for the
+  sign-in window), and `reset_world()` first.
 - New tunables go in as env vars with defaults in `main.py`, passed through `compose.yaml` if users
   should set them, and documented in [admin-service.md](admin-service.md#configuration-env-vars-read-by-mainpy).
 

@@ -32,14 +32,16 @@ Defined in `compose.yaml`. Only `proxy` publishes a port.
 | `cinema` | `...-cinema:0.3.0` | 8000 | `cinema-data` (posters) | Plays Drop's media, TV series since 0.1.1, watch parties since 0.2.0, On the TV + remote since 0.3.0 (`../api/tv/*`, decision 0032) (`DROP_URL=http://drop:8000`, `ADMIN_URL`) |
 | `quickshot` | `...-quickshot:0.1.3` | 8000 | `quickshot-data` | Swipe feed over Drop's QuickShot folder. Admin deletes comments |
 | `tv` | `...-tv:0.1.1` | 8000 | `tv-data` (board.json) | TV Board: who's home (`/api/home`), notes, reservations, Drop `TV` folder slideshow at `/tv/screen` |
-| `firstaid` | `...-firstaid:0.1.0` | 8000 | `firstaid-data` (~175 MB WikiMed) | First aid: hand-checked emergency numbers/embassies/phrases, WikiMed; asks admin `/api/where` (decision 0030) |
+| `firstaid` | `...-firstaid:0.1.1` | 8000 | `firstaid-data` (~175 MB WikiMed) | First aid: hand-checked emergency numbers/embassies/phrases, WikiMed; asks admin `/api/where` (decision 0030) |
 | `doom` | `...-doom:0.1.1` | 8000 (busybox httpd) | (none) | Static files: PrBoom+ in WebAssembly runs in the browser. Reads Drop WADs from the browser |
-| `guide` | `...-guide:0.1.3` | 8000 | `guide-data` (~260 MB Wikivoyage) | Offline travel guide (uses LLM) |
+| `guide` | `...-guide:0.1.4` | 8000 | `guide-data` (~260 MB Wikivoyage) | Offline travel guide (uses LLM) |
 | `gatechange` | `...-gatechange:0.2.0` | 8000 | (none) | Colour/number card game: rooms + long-poll + bots, in memory, on the Rooms SDK |
 | `passport` | `...-passport:0.2.0` | 8000 | (none) | Deck-builder card game, on the Rooms SDK like gatechange |
 | `kiosk` | built from `./kiosk` (tag `airplanemode-kiosk:local`) | 8000 (`tvplayer.py`) | `kiosk-data` → `/data` (Jellyfin token), `/dev/snd` bind; `tmpfs` `/tmp` + `/run` | **Only with profile `hdmi`** (R6S). cage + Chromium showing TV Board on the HDMI port (polls admin `/api/tv-out`, decision 0031), and the TV player: films in mpv, `/api/tv/*`, Jellyfin cast target (decision 0032). `devices: /dev/dri`, not privileged |
 | `wayfarer` | `...-wayfarer:0.2.2` | 8000 | `wayfarer-data` (scores.json) | Trivia; question bank pre-built from the guide's ZIM and baked into the image |
 | `couch` | `...-couch:0.2.4` | 8000 | (none) | Therapist simulator (uses LLM, streams SSE); stores nothing |
+| `quiz` | `...-quiz:0.1.0` | 8000 | (none) | Party Quiz: rooms in memory on the Rooms SDK, the board at `/quiz/screen` (decision 0034) |
+| `trip` | `...-tripkit:0.1.0` | 8000 | `trip-data` | Trip kit: calendar, packing, money; fetches outside `.ics` calendars while online (`dns: ${LAN_IP}` like admin, decision 0035) |
 
 Internal service-to-service calls use Docker DNS names: apps → `http://llm:8080` (via
 `LLM_URL`), Drop/QuickShot → `http://admin:8000` (via `ADMIN_URL`) for
@@ -76,20 +78,20 @@ matters, and Caddy sorts `redir` before `handle`:
    to network" sheet. Bare IPs pass through, because that's someone typing the box address (or the laptop in dev).
    The matcher can't list the same host twice: Caddy rejects duplicate hosts, which matters
    when `LAN_IP` is `127.0.0.1` in dev (that's why `localhost` is a separate literal).
-2. **Apps**, one pair per app (`Caddyfile:26-89`):
+2. **Apps**, one pair per app (`Caddyfile:26-108`):
    ```
    redir /cinema /cinema/
    handle_path /cinema/* { reverse_proxy cinema:8000 }
    ```
    `handle_path` **strips the prefix**, so the app sees `/`. That's why apps must use
-   relative URLs (app contract). Routes exist for darklight, drop, cinema, quickshot, tv, firstaid, doom, guide, gatechange, passport, wayfarer, couch.
+   relative URLs (app contract). Routes exist for darklight, drop, cinema, quickshot, tv, firstaid, doom, guide, gatechange, passport, wayfarer, couch, quiz, trip.
    **Drop is the exception** (decision 0024): its `reverse_proxy` sends `header_up
    X-Sendfile-Type: X-Accel-Redirect`; Drop checks access and answers a file GET with
    `X-Accel-Redirect: /files/<id>` and no body, and `handle_response @accel` serves
    `/srv/drop/files/<id>` (the `drop-data` volume, read-only in the proxy) with `file_server`,
    copying Content-Type, Content-Disposition, CSP, nosniff and Cache-Control from Drop.
    `file_server` does Range, ETag and sendfile. Only `/files/*` values trigger it.
-3. **Platform** (`Caddyfile:100-111`): `redir /admin /admin/`. First `handle /api/tv/*` →
+3. **Platform** (`Caddyfile:111-121`): `redir /admin /admin/`. First `handle /api/tv/*` →
    `reverse_proxy kiosk:8000` (the TV player, decision 0032; 502 on a box without the kiosk).
    Then `handle /api/*` and
    `handle /admin/*` → `reverse_proxy admin:8000` **without** stripping, so FastAPI sees

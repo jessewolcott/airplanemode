@@ -42,6 +42,14 @@ services:
     image: airplanemode-firstaid:dev
     build: ../airplanemode-firstaid
 
+  quiz:
+    image: airplanemode-quiz:dev
+    build: ../airplanemode-quiz
+
+  trip:
+    image: airplanemode-tripkit:dev
+    build: ../airplanemode-tripkit
+
   doom:
     image: airplanemode-doom:dev
     build: ../airplanemode-doom

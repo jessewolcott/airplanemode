@@ -5,11 +5,11 @@ This repo is the **platform**: landing page, admin service (Wi-Fi control + conn
 supervisor), Caddy front door, shared llama.cpp model, hardware profiles, docs. Apps live in
 their own repos (`../airplanemode-darklight`, `../airplanemode-drop`, `../airplanemode-guide`,
 `../airplanemode-cinema`, `../airplanemode-quickshot`, `../airplanemode-doom`, `../airplanemode-gatechange`,
-`../airplanemode-passport`, `../airplanemode-wayfarer`, `../airplanemode-couch`, `../airplanemode-tv`, `../airplanemode-firstaid`) and plug in as pinned container images. The public homepage +
+`../airplanemode-passport`, `../airplanemode-wayfarer`, `../airplanemode-couch`, `../airplanemode-tv`, `../airplanemode-firstaid`, `../airplanemode-quiz`, `../airplanemode-tripkit`) and plug in as pinned container images. The public homepage +
 one-line installer is
 `../airplanemode-site`, live at https://airplanemode.xin (GitHub Pages, own domain; decisions
 0011, 0012, 0019).
-Start with `README.md`, then `docs/decisions/` (0001–0033). They explain *why* things are
+Start with `README.md`, then `docs/decisions/` (0001–0035). They explain *why* things are
 the way they are.
 
 ## Environment (Jesse's Windows machine)
@@ -17,7 +17,7 @@ the way they are.
 - All of this project's repos live side by side in **`H:\Github\airplanemode\`**: `airplanemode`
   (this platform repo), `airplanemode-darklight`, `airplanemode-drop`, `airplanemode-guide`,
   `airplanemode-cinema`, `airplanemode-quickshot`, `airplanemode-doom`, `airplanemode-gatechange`,
-  `airplanemode-passport`, `airplanemode-wayfarer`, `airplanemode-couch`, `airplanemode-tv`, `airplanemode-firstaid`, `airplanemode-site`.
+  `airplanemode-passport`, `airplanemode-wayfarer`, `airplanemode-couch`, `airplanemode-tv`, `airplanemode-firstaid`, `airplanemode-quiz`, `airplanemode-tripkit`, `airplanemode-site`.
   New app repos go there too. H: is **exFAT**, so git needs
   `git config --global --add safe.directory H:/Github/airplanemode/<repo>` for each new repo.
 - Moving folders on H: while VS Code has them open can half-fail: Windows moves some files
@@ -186,9 +186,9 @@ Done and pushed (CI green):
   (prunes old `.bad-*` copies). Screenshots retaken after these changes. Checked in headless
   Chromium at phone and desktop size, and by Jesse on a real phone against the local dev stack
   (looked good); not yet on the R6S.
-- **Current releases** (pinned in `compose.yaml`): Dark Light 0.3.2, Drop 0.3.0, Guide 0.1.3,
+- **Current releases** (pinned in `compose.yaml`): Dark Light 0.3.2, Drop 0.3.0, Guide 0.1.4,
   Cinema 0.3.0, QuickShot 0.1.3, Doom 0.1.1, Gate Change 0.2.0, Passport 0.2.0, Wayfarer 0.2.2 (daily flight on the phone's date),
-  The Couch 0.2.4, TV Board 0.1.1, First aid 0.1.0.
+  The Couch 0.2.4, TV Board 0.1.1, First aid 0.1.1, Party Quiz 0.1.0, Trip kit 0.1.0.
 - Every repo has checked-in `llm/` notes ("how it's built", for LLMs and engineers), kept out of
   the images by `.dockerignore`. The code wins when they disagree; fix the notes.
 - GL.iNet lite profile without the model apps (decision 0017).
@@ -197,6 +197,9 @@ Done and pushed (CI green):
 - Guide airport questions (Guide 0.1.3): a question naming "<name> airport" gets that airport's
   own article first, its "Ground transportation" counts as the way in, and passages about another
   airport rank lower. Eval: 44 right + 1 honest of 45 (was 9 wrong), 19 right of 21.
+  Guide 0.1.4: also without the word "airport" ("Heathrow", "JFK", "Narita to Tokyo"; a town
+  named like its airport only when the article says it serves the other place); "9.000" =
+  "9,000" in the answer check. Eval: 58 right, 1 honest, 1 wrong of 60; 20 of 21 held-out.
 - Who's who (decision 0021): name + emoji per device on the landing page, `GET/PUT/DELETE
   /api/me`, recognised by MAC (DHCP lease) and the `am_who` cookie; names in the admin's
   device list. Plan agreed 2026-11-22 (`docs/app-ideas.md` "Planned"): next TV mode on the R6S's HDMI (the kiosk), then Jellyfin on the hotel TV
@@ -243,7 +246,9 @@ Done and pushed (CI green):
   every 30 min while online, at once when the uplink returns, never through a full-tunnel VPN;
   `GET /api/where`; admin switch in *Apps on the menu*). Agree → that country; disagree → the time
   zone, with the IP's as one tap; the page says why. Mock: `/api/mock/world {"country": "JP"}`
-  (default `PT`). Checked by tests and at phone size in the dev stack with the real WikiMed. Released: First aid 0.1.0.
+  (default `PT`). Checked by tests and at phone size in the dev stack with the real WikiMed. Released: First aid 0.1.0;
+  0.1.1 adds the US embassies' addresses and phones for 8 more countries (read 2026-12-13 from
+  each embassy's Contact page).
 - TV mode (decision 0031, `kiosk/`): a TV on the R6S's HDMI port shows TV Board full screen
   (cage + Chromium as an unprivileged user, seatd, `/dev/dri` only, `hdmi` profile; ~880 MB
   image). The admin reads the HDMI connectors from sysfs (`GET /api/tv-out`, panel card with a
@@ -265,6 +270,16 @@ Done and pushed (CI green):
   seven jobs (installed by `router-setup.sh`; `update.sh` warns when it's out of date). Checked
   by tests, in the dev stack (mock hotel sign-in with the VPN on) and against OpenWrt 24.10 in
   Docker as the restricted login (fw4 + `nft -c` accept the ruleset); untested on hardware.
+- Party Quiz (decision 0034, `../airplanemode-quiz`, `/quiz/`): quiz night for 2–10, phones as
+  buzzers, `/quiz/screen` as the board (finds the newest game), Wayfarer's bank copied from its
+  pinned image at build time, answers kept and timed on the server, `amrooms` 0.1.1, games in
+  memory only. Checked by tests and with three phones + the 1080p board in headless Chromium.
+  Released: 0.1.0.
+- Trip kit (decision 0035, `../airplanemode-tripkit`, service `trip`, `/trip/`): the group's
+  calendar (`calendar.ics` export), outside calendars (admin pastes up to 5 `.ics`/webcal links,
+  fetched every 30 min while online, last good copy kept; only the admin sees the links),
+  packing lists, expenses with settle-up. `dns: LAN_IP` like admin, `trip-data` volume.
+  Checked by tests, real Google calendar fetches, phone and desktop size. Released: 0.1.0.
 
 **No real hardware has been tested yet.** The R6S build is in progress. Parts:
 - NanoPi R6S 8 GB with the metal case,
@@ -279,7 +294,5 @@ Open follow-ups:
    maybe spike RKLLM (NPU).
 3. Get a native speaker to review the homepage translations (Vietnamese and Japanese first),
    and First aid's phrases (`../airplanemode-firstaid/data/phrases.json`).
-4. First aid: release the US embassy data (copied 2026-12-13 in a browser from each embassy's
-   Contact page; a First aid release after 0.1.0). Still `unchecked`, because the pages don't
-   say: NL's general phone, TH's after-hours line, AU's after-hours number, and every
+4. First aid: still `unchecked`, because the official pages don't say: NL's general phone, TH's after-hours line, AU's after-hours number, and every
    country's British embassy phone (GOV.UK lists none).

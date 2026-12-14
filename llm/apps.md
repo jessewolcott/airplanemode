@@ -10,14 +10,16 @@ Authoritative rules: `docs/app-contract.md`. Background: decisions 0001, 0005, 0
 | `drop` | `airplanemode-drop:0.3.0` | no | `drop-data` | admin (`ADMIN_URL`) | Files/notes between devices. Folders, "downloads off" for the admin. Read-only for non-admins unless the admin opens it up (decision 0026). `.wad` = `application/x-doom-wad` |
 | `cinema` | `airplanemode-cinema:0.3.0` | no | `cinema-data` (posters) | drop (`DROP_URL`), admin (`ADMIN_URL`, who's who) | Streams Drop's media straight from `/drop/api/files/<id>`. Declares `opens`. Watch parties on the Rooms SDK (decision 0023) |
 | `tv` | `airplanemode-tv:0.1.1` | no | `tv-data` (board.json) | drop, admin (`ADMIN_URL`: `/api/home`, who's who, admin) | TV Board: who's home, notes, reservations, slideshow of Drop's `TV` folder; `/tv/screen` on any screen (decision 0027) |
-| `firstaid` | `airplanemode-firstaid:0.1.0` | no (on purpose) | `firstaid-data` (WikiMed ZIM, ~175 MB) | admin (`ADMIN_URL`: `/api/where`) | Emergency numbers, embassies and phrases per country, checked by hand; WikiMed offline; the country from the phone's time zone + the public IP (decision 0030) |
+| `firstaid` | `airplanemode-firstaid:0.1.1` | no (on purpose) | `firstaid-data` (WikiMed ZIM, ~175 MB) | admin (`ADMIN_URL`: `/api/where`) | Emergency numbers, embassies and phrases per country, checked by hand; WikiMed offline; the country from the phone's time zone + the public IP (decision 0030) |
 | `quickshot` | `airplanemode-quickshot:0.1.3` | no | `quickshot-data` (comments.json, stats.json) | drop, admin | Swipe feed over Drop's top-level `QuickShot` folder |
 | `doom` | `airplanemode-doom:0.1.1` | no | none (saves in the browser's IndexedDB) | drop (from the browser, `../drop/`) | PrBoom+ in WebAssembly, static files on busybox httpd (32m). Freedoom + Layover + Drop WADs. Declares `opens` (decision 0015) |
 | `gatechange` | `airplanemode-gatechange:0.2.0` | no | none (rooms in memory) | admin (`ADMIN_URL`, who's who) | Colour/number card game, rooms + long-poll + bots (decision 0016), on the Rooms SDK (0022) |
 | `passport` | `airplanemode-passport:0.2.0` | no | none (rooms in memory) | admin (`ADMIN_URL`, who's who) | Deck-builder, on the Rooms SDK like gatechange |
 | `wayfarer` | `airplanemode-wayfarer:0.2.2` | no | `wayfarer-data` (scores.json) | guide (link only, from the browser) | Trivia bank pre-built from the guide's ZIM, shipped in the image. The daily round follows the phone's date (`TZ` only as a fallback) |
 | `couch` | `airplanemode-couch:0.2.4` | yes (optional) | none (chat stays in the browser) | llm | Therapist simulator (six therapists), streams SSE; fixed safety check before the model |
-| `guide` | `airplanemode-guide:0.1.3` | yes (optional) | `guide-data` (~260 MB) | llm | Wikivoyage offline + "ask the guide" |
+| `guide` | `airplanemode-guide:0.1.4` | yes (optional) | `guide-data` (~260 MB) | llm | Wikivoyage offline + "ask the guide" |
+| `quiz` | `airplanemode-quiz:0.1.0` | no | none (games in memory) | admin (`ADMIN_URL`, who's who) | Party Quiz: phones as buzzers, `/quiz/screen` as the board; Wayfarer's bank copied from its image at build time; on the Rooms SDK (decision 0034) |
+| `trip` | `airplanemode-tripkit:0.1.0` | no | `trip-data` (trip.json, feeds.json) | admin (`ADMIN_URL`, who's who, admin); the internet for outside calendars (`dns: LAN_IP`) | Trip kit: calendar + `calendar.ics`, outside `.ics` calendars kept offline (admin only, ≤ 5), packing, expenses (decision 0035). Service `trip`, image `-tripkit` |
 
 Images are `ghcr.io/jessewolcott/airplanemode-<id>:<semver>`, built for arm64 (+amd64) by
 each app repo's CI on a `v*` tag. Pushing release tags publishes images, so ask before doing it.

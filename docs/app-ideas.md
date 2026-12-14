@@ -43,9 +43,9 @@ In build order. Who's who and the Rooms SDK come first because the others lean o
 |---|---|---|---|---|---|
 | **Offline maps** | Pan and search a map of the trip's region; pin the hotel, share pins with the group | Maps are the first thing that breaks without data. Protomaps `.pmtiles` extracts (one file per region) plus MapLibre, all served locally | no | medium | 50 MB–2 GB per region |
 | **Phrasebook & translator** | Translate typed text between common languages, plus a phrasebook per country | Real offline translation models (Bergamot / Argos, ~20–40 MB per language pair) run fine on the R6S's CPU. The shared model is too small to translate well, so it would only suggest phrases | optional | medium | ~30 MB per language pair |
-| **Trip kit** | Shared itinerary, packing list and expense splitter ("who owes whom") for the group on the hotspot | Every group trip needs it, and it's all small local data | optional (parse "Dinner 84 EUR, split 4") | medium | tiny |
-| **Party quiz** | Phones as buzzers, the TV or a laptop as the board. Wayfarer's question bank and round/scoring code are a ready start (it's solo today); the model could add questions about the destination | Local multiplayer works perfectly on one hotspot; uses the model where it's good (playful text), with a fixed question bank as the fallback | optional | medium | small |
 | **Library** | Books from Project Gutenberg, plus Wikipedia subsets (medicine, history) | The Travel Guide already reads any Kiwix ZIM; this is mostly picking files and a reader view | no | small | 100 MB–10 GB |
+| ~~**Trip kit**~~ | **Done** (decision 0035, `airplanemode-tripkit`, `/trip/`): the group's calendar with `calendar.ics`, outside calendars (Google, iCloud, Outlook links, admin only) fetched while online and kept for offline use, packing lists, expenses with settle-up | No model (yet): typing "Dinner 84 EUR, split 4" could be a later step. Not tested from iOS/Android calendar apps | no | medium | tiny |
+| ~~**Party quiz**~~ | **Done** (decision 0034, `airplanemode-quiz`, `/quiz/`): phones as buzzers, `/quiz/screen` as the board, Wayfarer's ~5,400 questions, server-side timing, on the rooms SDK | Later: model-made questions about the destination; the board on the HDMI kiosk | no | medium | small |
 
 ## Later, or with care
 

@@ -71,6 +71,7 @@ here, not in separate compose files (decision 0002).
 | `FIRSTAID_MEM` / `KIOSK_MEM` | 128m / 1g | 128m / n/a | First aid, kiosk (TV Board ~200-250 MB; with a 1080p film ~580 MB, decision 0032) |
 | `KIOSK_AUDIO_DEVICE` | (commented out: ALSA's default) | n/a | kiosk: mpv's `--audio-device` for HDMI sound |
 | `GATECHANGE_MEM` / `PASSPORT_MEM` / `WAYFARER_MEM` / `COUCH_MEM` | 64m each | 48m / 48m / 64m / n/a | apps (decision 0016) |
+| `QUIZ_MEM` / `TRIP_MEM` | 64m / 128m | 64m / 128m | Party Quiz (~41 MB), Trip kit (~40 MB, ~90 MB peak parsing a 4 MB outside calendar) |
 | `DROP_MAX_BYTES` / `DROP_MAX_FILE` | 4g / 2g | 1g / 512m | Drop |
 | `ROUTER_BACKEND` / `ROUTER_URL` | `openwrt` / `http://host.docker.internal/ubus` | same | admin |
 

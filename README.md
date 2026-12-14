@@ -54,9 +54,11 @@ profiles and design docs. Each app lives in its own repo and plugs in as a conta
 | [airplanemode-couch](https://github.com/jessewolcott/airplanemode-couch) | *The Couch*: a therapist simulator (six therapists, from an Empath to a playful Narcissist) voiced by the on-board model |
 | [airplanemode-tv](https://github.com/jessewolcott/airplanemode-tv) | *TV Board*: a screen for the room with who's home, notes and reservations from phones, and a photo slideshow from Drop |
 | [airplanemode-firstaid](https://github.com/jessewolcott/airplanemode-firstaid) | *First aid*: emergency numbers, embassies and phrases for the country you're in (checked by hand, no model), plus WikiMed offline |
+| [airplanemode-quiz](https://github.com/jessewolcott/airplanemode-quiz) | *Party Quiz*: quiz night for 2–10, phones as buzzers and a TV or laptop as the board, with Wayfarer's questions |
+| [airplanemode-tripkit](https://github.com/jessewolcott/airplanemode-tripkit) | *Trip kit*: the group's calendar, packing list and shared expenses, plus outside calendars (Google, iCloud, Outlook) kept for offline use |
 | [airplanemode-site](https://github.com/jessewolcott/airplanemode-site) | the homepage and one-line installer, live at [airplanemode.xin](https://airplanemode.xin) |
 
-More app ideas (offline maps, a translator, a trip kit, a party quiz…) are in
+More app ideas (offline maps, a translator, a library…) are in
 [docs/app-ideas.md](docs/app-ideas.md).
 
 ## How it works
@@ -168,9 +170,10 @@ Couch) aren't installed; the other seven are. *Not yet tested on real GL.iNet ha
 | Films on the TV: Cinema's *On the TV* + remote, Jellyfin's "Play on" (TV player in the kiosk) | unit tests with fake mpv/Jellyfin; in the dev stack with a virtual screen and a real Jellyfin 10.10 server in Docker (direct stream, transcode, remote, queue). Not yet on the R6S, real phones' Jellyfin apps or a real TV |
 | TV mode: TV Board on a TV plugged into the R6S's HDMI port (kiosk), clock in the phones' time zone | admin tests; the kiosk checked in the dev stack with a virtual screen (plug, unplug, time zones). Not yet on the R6S or a real TV |
 | First aid: country guess (phone's time zone + the box's public IP), hand-checked numbers, WikiMed | app and admin tests; checked at phone size on the dev stack with the real WikiMed. Not yet with phones abroad |
+| Party Quiz, Trip kit (outside calendars kept offline, settle-up) | each app's tests; Party Quiz played with three phones and the 1080p board in headless Chromium; Trip kit at phone and desktop size, fetching a real Google calendar. Not yet on real phones, or subscribing to `calendar.ics` from iOS/Android |
 | Admin API (auth, validation, lockout guard, captive flow) | automated tests, run in CI |
 | Router control (join, MAC clone, firewall, hotspots) | tested against a real OpenWrt 24.10 API in Docker (`admin/tests/test_openwrt_live.py`) |
-| Limited router login (`scripts/router-setup.sh`) | tested on real OpenWrt 24.10: every admin feature works, and 8 out-of-scope calls are refused |
+| Limited router login (`scripts/router-setup.sh`) | tested on real OpenWrt 24.10: every admin feature works, and 15 out-of-scope calls are refused |
 | Auto-join, Ethernet priority, offline popup (supervisor logic) | automated tests against the mock router; travel simulated in the browser |
 | Router side of those (route metrics, rebind off, popup DNS + firewall rule) | tested on real OpenWrt 24.10; the generated firewall ruleset passes nftables' own syntax check |
 | Home VPN, device pause, data use (logic) | automated tests against the mock router; panel checked in the browser |
@@ -261,7 +264,7 @@ networks and a fake hotel sign-in page, so you can try the whole flow without ha
 ```sh
 git clone https://github.com/jessewolcott/airplanemode.git
 # the dev stack builds every app from a checkout next to this one
-for app in darklight drop guide cinema quickshot doom gatechange passport wayfarer couch; do
+for app in darklight drop guide cinema quickshot doom gatechange passport wayfarer couch tv firstaid quiz tripkit; do
   git clone https://github.com/jessewolcott/airplanemode-$app.git
 done
 cd airplanemode

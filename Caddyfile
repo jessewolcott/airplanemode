@@ -67,6 +67,16 @@
 		reverse_proxy firstaid:8000
 	}
 
+	redir /quiz /quiz/
+	handle_path /quiz/* {
+		reverse_proxy quiz:8000
+	}
+
+	redir /trip /trip/
+	handle_path /trip/* {
+		reverse_proxy trip:8000
+	}
+
 	redir /doom /doom/
 	handle_path /doom/* {
 		reverse_proxy doom:8000

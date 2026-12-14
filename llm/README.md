@@ -2,7 +2,7 @@
 
 Checked-in reference for LLMs and engineers who open this repo with no prior context
 (images are built from `admin/`, so none of this reaches an image). It describes the code as it is (snapshot: 2026-12-13, decisions
-0001-0033), with `file:line` pointers. If the code and this folder disagree, the code wins;
+0001-0035), with `file:line` pointers. If the code and this folder disagree, the code wins;
 fix this folder.
 
 ## Overview

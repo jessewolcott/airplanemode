@@ -148,6 +148,7 @@ services:
     environment:
       DROP_URL: http://drop:8000
       ADMIN_URL: http://admin:8000    # who's home, who's who names, the admin
+      TRIP_URL: http://trip:8000      # today's plans from Trip kit (TV Board 0.2.0, decision 0036)
     volumes:
       - tv-data:/data               # notes and reservations
     mem_limit: ${TV_MEM:-64m}
@@ -176,6 +177,9 @@ services:
       KIOSK_AUDIO_DEVICE: ${KIOSK_AUDIO_DEVICE:-}   # mpv's --audio-device; empty = ALSA's default (decision 0032)
     devices:
       - /dev/dri:/dev/dri
+      # The TV's own remote (HDMI-CEC, decision 0036): update.sh sets KIOSK_CEC=/dev/cec0 when
+      # the box has one; otherwise /dev/null stands in and the remote stays off.
+      - ${KIOSK_CEC:-/dev/null}:/dev/cec0
     # Sound for films on the TV (decision 0032). A bind mount, not "devices", so a box without
     # sound still starts; the rule lets the container use ALSA's devices (major 116).
     volumes:

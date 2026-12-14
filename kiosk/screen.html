@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AirplaneMode TV</title>
+<!-- The page the HDMI kiosk's Chromium shows, served by tvplayer.py at /api/tv/screen
+     (decision 0036). It never reloads: TV Board or an app's TV page sits in the frame, photos
+     and a now-playing bar for music go on top. Films are mpv windows over all of this. -->
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+  body { font-family: system-ui, "Noto Sans", sans-serif; color: #f4f1ea; }
+  #frame { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: #0d1117; }
+  #photos { position: fixed; inset: 0; background: #000; display: none; }
+  #photos.on { display: block; }
+  #photos img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+    opacity: 0; transition: opacity .8s ease; }
+  #photos img.show { opacity: 1; }
+  #caption { position: absolute; left: 2.5vw; bottom: 2.5vw; padding: .5vw 1.1vw; border-radius: .6vw;
+    background: rgba(0, 0, 0, .55); font-size: 1.35vw; line-height: 1.35; opacity: 0;
+    transition: opacity .6s ease; max-width: 70vw; }
+  #caption.show { opacity: 1; }
+  #caption b { font-weight: 600; }
+  #caption .dim { color: #b9b3a8; }
+  #paused { position: absolute; right: 2.5vw; top: 2.5vw; padding: .4vw 1vw; border-radius: .6vw;
+    background: rgba(0, 0, 0, .55); font-size: 1.3vw; display: none; }
+  #photos.paused #paused { display: block; }
+  #music { position: fixed; left: 2.5vw; right: 2.5vw; bottom: 2.5vw; padding: 1.1vw 1.6vw;
+    border-radius: 1vw; background: rgba(13, 17, 23, .92); border: 1px solid rgba(255, 255, 255, .12);
+    display: none; align-items: center; gap: 1.4vw; box-shadow: 0 .6vw 2vw rgba(0, 0, 0, .5); }
+  #music.on { display: flex; }
+  #note { font-size: 2.6vw; color: #f2b34b; }
+  #mtext { flex: 1; min-width: 0; }
+  #mtitle { font-size: 1.7vw; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #mby { font-size: 1.1vw; color: #b9b3a8; margin-top: .2vw; }
+  #mbar { height: .35vw; background: rgba(255, 255, 255, .15); border-radius: .2vw; margin-top: .7vw; overflow: hidden; }
+  #mfill { height: 100%; width: 0; background: #f2b34b; }
+  #mtime { font-size: 1.1vw; color: #b9b3a8; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<iframe id="frame" title="TV" allow="autoplay; fullscreen"></iframe>
+<div id="photos"><img id="imgA" alt=""><img id="imgB" alt=""><div id="caption"></div><div id="paused">Paused</div></div>
+<div id="music"><div id="note">♪</div><div id="mtext"><div id="mtitle"></div><div id="mby"></div>
+  <div id="mbar"><div id="mfill"></div></div></div><div id="mtime"></div></div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const frame = $("frame");
+let S = null, frameSrc = "", appId = null, shownPhoto = "", captionTimer = 0, front = "imgA";
+let music = null, musicAt = 0;
+
+function withTv(page) { return page + (page.includes("?") ? "&" : "?") + "tv=1"; }
+function name(by) { return by && by.name ? ((by.avatar ? by.avatar + " " : "") + by.name) : ""; }
+function clock(s) {
+  s = Math.max(0, Math.floor(s || 0));
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`;
+}
+
+// The frame: an app's TV page, else TV Board. Changing it doesn't touch films or photos.
+let frameSum = null;
+function setFrame(tv) {
+  const want = tv && tv.app ? withTv(tv.app.page) : (tv && tv.page) || "";
+  appId = tv && tv.app ? tv.app.id : null;
+  if (want && want !== frameSrc) { frameSrc = want; frame.src = want; frameSum = null; pageSum(want).then(s => { frameSum = s; }); }
+}
+
+// The frame never reloads by itself, so an app update would leave its old page on the TV.
+// Every 2 minutes, fetch the page again and reload the frame when it changed.
+async function pageSum(url) {
+  try {
+    const r = await fetch(url, { cache: "no-store" });
+    if (!r.ok) return null;
+    const s = await r.text();
+    let h = 5381;
+    for (let i = 0; i < s.length; i++) h = (h * 33 + s.charCodeAt(i)) | 0;
+    return s.length + ":" + h;
+  } catch { return null; }
+}
+setInterval(async () => {
+  if (!frameSrc) return;
+  const src = frameSrc, s = await pageSum(src);
+  if (s && frameSum && s !== frameSum && src === frameSrc) { frame.src = src; }
+  if (s && src === frameSrc) frameSum = s;
+}, 120000);
+
+// An app's TV page says it's done (no game left): back to TV Board, if it's still on.
+addEventListener("message", e => {
+  if (e.origin !== location.origin || e.source !== frame.contentWindow) return;
+  if (!e.data || e.data.type !== "airplanemode:tv-done" || !appId) return;
+  fetch("/api/tv-out/app", { method: "PUT", headers: { "Content-Type": "application/json", "X-AirplaneMode": "1" },
+    body: JSON.stringify({ app: null }) }).catch(() => {});
+});
+
+function setPhotos(p) {
+  const box = $("photos");
+  if (!p || !p.items || !p.items.length) {
+    box.className = ""; shownPhoto = "";
+    for (const id of ["imgA", "imgB"]) { $(id).classList.remove("show"); $(id).removeAttribute("src"); }
+    return;
+  }
+  box.className = "on" + (p.paused ? " paused" : "");
+  const it = p.items[p.index] || p.items[0];
+  const key = p.id + ":" + p.index;
+  if (key !== shownPhoto) {
+    shownPhoto = key;
+    const back = front === "imgA" ? "imgB" : "imgA", img = $(back);
+    img.onload = () => { img.classList.add("show"); $(front).classList.remove("show"); front = back; };
+    img.onerror = img.onload;
+    img.src = it.path;
+    const next = p.items[(p.index + 1) % p.items.length];     // fetch the next one early
+    if (next && next.path !== it.path) { const pre = new Image(); pre.src = next.path; }
+    const cap = $("caption");
+    const parts = [`<b>${esc(p.title)}</b>`, `<span class="dim">${p.index + 1} of ${p.items.length}</span>`];
+    if (it.title && it.title !== p.title) parts.splice(1, 0, esc(it.title));
+    if (name(p.by)) parts.push(`<span class="dim">from ${esc(name(p.by))}</span>`);
+    cap.innerHTML = parts.join(" · ");
+    cap.classList.add("show");
+    clearTimeout(captionTimer);
+    captionTimer = setTimeout(() => cap.classList.remove("show"), 5000);
+  }
+}
+
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
+
+// Music has no window of its own: show what's playing over TV Board.
+function setMusic(p) {
+  music = p && p.video === false ? p : null;
+  musicAt = performance.now();
+  $("music").className = music ? "on" : "";
+  if (!music) return;
+  $("mtitle").textContent = music.title;
+  $("mby").textContent = [name(music.by) && "Started by " + name(music.by), music.paused && "Paused"].filter(Boolean).join(" · ");
+  tickMusic();
+}
+function tickMusic() {
+  if (!music) return;
+  let pos = music.pos || 0;
+  if (!music.paused && !music.buffering) pos += (performance.now() - musicAt) / 1000;
+  if (music.duration) pos = Math.min(pos, music.duration);
+  $("mfill").style.width = music.duration ? (100 * pos / music.duration).toFixed(2) + "%" : "0";
+  $("mtime").textContent = music.duration ? `${clock(pos)} / ${clock(music.duration)}` : clock(pos);
+}
+setInterval(tickMusic, 1000);
+
+function apply(s) {
+  S = s;
+  setFrame(s.tv);
+  setPhotos(s.photos);
+  setMusic(s.playing);
+}
+
+async function follow() {
+  let v = 0;
+  for (;;) {
+    try {
+      const r = await fetch("/api/tv/state?since=" + v, { cache: "no-store" });
+      if (!r.ok) throw new Error(r.status);
+      const s = await r.json();
+      v = s.v;
+      apply(s);
+    } catch (e) {
+      await new Promise(r => setTimeout(r, 2000));
+    }
+  }
+}
+follow();
+</script>
+</body>
+</html>

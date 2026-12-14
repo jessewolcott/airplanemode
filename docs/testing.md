@@ -177,6 +177,16 @@ Things only real hardware can prove. Tick them off here as they're verified.
       a hardware decoder. **Jellyfin:** sign in from the admin panel with the home VPN on; the
       official Jellyfin app on a phone lists *AirplaneMode TV* under "Play on"; a film plays,
       the app's remote works, and the app shows the position. Try a 4K film (should transcode).
+- [ ] **More for the TV (decision 0036):** switching between TV Board, Party Quiz's board (from
+      the quiz lobby or TV Board's *On the TV*) and back is instant, with no black screen, and a
+      film keeps playing through it. Photos from Drop (*On the TV*, *Slideshow on the TV*) fill
+      the screen and step on; the remote bar on a second phone follows. Music shows the
+      now-playing bar. Quiet hours: the screen goes dark 10 min after the last thing on it, and a
+      film sent from a phone wakes it. **HDMI-CEC:** does FriendlyWrt have `/dev/cec0`
+      (`ls /dev/cec*`)? After `update.sh`, `docker compose logs kiosk` says *listening to the TV's
+      remote*; the TV's OK pauses a film, left/right skip, back stops; the TV turns on when a
+      film starts and goes to standby at the start of quiet hours. If `cec-ctl --monitor` is
+      refused (it may need `CAP_NET_ADMIN`), note it here: the rest works without CEC.
 - [ ] **First aid:** on the R6S, WikiMed downloads during `update.sh` and First aid's memory stays
       under its limit while reading articles. Online through a hotel or phone hotspot, `GET /api/where`
       gives the right country within a minute; behind a sign-in page it stays empty, then fills in

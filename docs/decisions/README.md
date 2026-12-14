@@ -41,3 +41,4 @@ rewriting history.
 | [0033](0033-signin-window-and-router-helper.md) | The home VPN pauses itself (web only) for hotel sign-in pages; network/firewall changes only through a router helper |
 | [0034](0034-party-quiz.md) | Party Quiz: phones as buzzers, a shared screen as the board, Wayfarer's bank |
 | [0035](0035-trip-kit.md) | Trip kit: the group's plans, packing and money, and outside calendars kept for offline use |
+| [0036](0036-tv-shell-apps-photos-remote.md) | More for the TV: a shell page that never reloads, apps' boards, photos from phones, today's plans, the TV's own remote, quiet hours |

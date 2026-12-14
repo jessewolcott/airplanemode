@@ -1,8 +1,8 @@
 # AirplaneMode platform: how it's built
 
 Checked-in reference for LLMs and engineers who open this repo with no prior context
-(images are built from `admin/`, so none of this reaches an image). It describes the code as it is (snapshot: 2026-12-13, decisions
-0001-0035), with `file:line` pointers. If the code and this folder disagree, the code wins;
+(images are built from `admin/`, so none of this reaches an image). It describes the code as it is (snapshot: 2026-12-14, decisions
+0001-0036), with `file:line` pointers. If the code and this folder disagree, the code wins;
 fix this folder.
 
 ## Overview
@@ -23,7 +23,7 @@ on when there's no uplink at all, and pauses a full-tunnel home VPN for a hotel 
 `router/rpcd-airplanemode.sh`). It never runs privileged and never uses root. An optional **llama.cpp** container
 (`llm`, compose profile) serves a shared small model (Gemma 4 E2B, decision 0018) to apps; without it
 (GL.iNet lite profile) the three model apps don't run (decision 0017). Apps (Dark Light, Drop,
-Cinema, QuickShot, Doom, Travel Guide, Gate Change, Passport, Wayfarer, The Couch) live in sibling repos and are pulled as pinned images.
+Cinema, QuickShot, Doom, Travel Guide, Gate Change, Passport, Wayfarer, The Couch, TV Board, First aid, Party Quiz, Trip kit) live in sibling repos and are pulled as pinned images.
 **Nothing has been tested on real hardware yet.** Router-side code has been tested against
 a real OpenWrt 24.10 in Docker. Everything else has been tested against a mock router.
 
@@ -38,7 +38,7 @@ a real OpenWrt 24.10 in Docker. Everything else has been tested against a mock r
 | [vpn-devices-usage.md](vpn-devices-usage.md) | Home VPN (`admin/vpn.py` parser, uci layout, status, the sign-in window), connected devices + pause rules, data use, app switches / admin session for apps. |
 | [frontends.md](frontends.md) | `portal/index.html` (landing page) and `admin/static/index.html` (admin panel): what each fetches, state logic, UI sections. |
 | [deployment.md](deployment.md) | `compose.yaml` / `compose.dev.yaml` service by service, hardware profiles and every env var, `scripts/router-setup.sh` and `scripts/update.sh` step by step, the external installer. |
-| [tv-player.md](tv-player.md) | `kiosk/tvplayer.py`: films on the HDMI TV in mpv over TV Board, the `/api/tv/*` API (Cinema's remote), the Jellyfin cast target, its tests. |
+| [tv-player.md](tv-player.md) | `kiosk/tvplayer.py` + `kiosk/screen.html`: the TV's shell page (TV Board or an app's TV page in a frame), films in mpv, photos from Drop, the `/api/tv/*` API (Cinema's and Drop's remote), the Jellyfin cast target, quiet hours, HDMI-CEC, its tests. |
 | [apps.md](apps.md) | How apps plug in: the app contract, `portal/apps.json` fields (incl. `opens`), Caddy route, compose service, hidden apps, `/api/admin/session`. The current app roster. |
 | [testing.md](testing.md) | `admin/tests/test_admin.py` (mock), `admin/tests/test_openwrt_live.py` (real OpenWrt in Docker, root and restricted login), CI workflow, on-device checklist status. |
 | [security-and-gotchas.md](security-and-gotchas.md) | Security model and threat boundaries. Known gotchas (netifd hangs, fw4 DNAT, Caddy duplicate hosts, Windows port 8000, CRLF...). |
@@ -55,7 +55,7 @@ a real OpenWrt 24.10 in Docker. Everything else has been tested against a mock r
    new helper method, added to the ACL's method list and the live test.
 2. Save `wireless`/`dhcp` with `uci apply` (`router.py:221`), never `uci commit`: ubus sessions
    can't commit. The helper commits its own changes.
-3. Every endpoint that changes the router takes `router_lock` (`main.py:142`). The supervisor
+3. Every endpoint that changes the router takes `router_lock` (`main.py:146`). The supervisor
    tick takes it too.
 4. The service only touches sections it owns (list in [router-control.md](router-control.md)).
    A firewall rule must never point at a zone that doesn't exist, because fw4 then rejects the whole ruleset.

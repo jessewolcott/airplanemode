@@ -227,6 +227,14 @@
       <p class="lead">Plug a TV into the box's HDMI port and it shows TV Board full screen: who's home, notes, reservations and the photos in Drop's <code>TV</code> folder. Unplug it and the screen stops.</p>
       <p class="note" id="tvState"></p>
       <label class="toggle"><input type="checkbox" id="tvOn"> Show TV Board on a plugged-in TV</label>
+      <div class="row hidden" id="tvNowRow" style="margin-top:6px"><span class="note" id="tvNow" style="flex:1"></span><button class="btn" type="button" id="tvBoard">Back to TV Board</button></div>
+      <label class="toggle"><input type="checkbox" id="tvQuiet"> Quiet hours: the screen goes dark at night</label>
+      <div class="row" id="tvQuietRow" style="margin-top:4px">
+        <label for="tvFrom" style="margin:0">from</label><input id="tvFrom" type="time" style="width:auto">
+        <label for="tvTo" style="margin:0">to</label><input id="tvTo" type="time" style="width:auto">
+      </div>
+      <p class="note">In quiet hours the TV goes dark once nothing has been on it for 10 minutes. A film, photos or a game sent from a phone wake it up. Times are in the box's time zone (<span id="tvZone"></span>).</p>
+      <p class="note" id="tvCec"></p>
       <div class="msg" id="tvMsg"></div>
       <div id="jfWrap" class="hidden" style="margin-top:16px; padding-top:12px; border-top:1px solid var(--line)">
         <h3 style="margin:0 0 6px">Jellyfin on the TV</h3>
@@ -605,8 +613,39 @@ async function loadTv() {
     : !t.board ? "TV Board is off on the menu, so the TV stays dark. Switch it on above."
     : t.connected ? (t.show ? `A TV is plugged in (${t.outputs.join(", ")}) and showing TV Board.` : "A TV is plugged in. Switched off here, so it stays dark.")
     : "No TV plugged in.";
+  $("#tvQuiet").checked = t.quiet.on;
+  if (document.activeElement !== $("#tvFrom")) $("#tvFrom").value = t.quiet.from;
+  if (document.activeElement !== $("#tvTo")) $("#tvTo").value = t.quiet.to;
+  $("#tvQuietRow").classList.toggle("hidden", !t.quiet.on);
+  $("#tvZone").textContent = t.tz;
+  let s = null;
+  try { s = await api("GET", "/api/tv/state?since=0"); } catch { /* no TV player on this box */ }
+  const who = by => by && by.name ? ` (${by.avatar ? by.avatar + " " : ""}${by.name})` : "";
+  const now = !t.show ? "" : t.quiet.now && s && !s.ready ? "Quiet hours: the screen is dark."
+    : s && s.playing ? `Playing: ${s.playing.title}${who(s.playing.by)}.`
+    : s && s.photos ? `Photos: ${s.photos.title}${who(s.photos.by)}.`
+    : t.app ? `On the TV: ${t.app.name}${who(t.app.by)}.` : "";
+  $("#tvNow").textContent = now;
+  $("#tvNowRow").classList.toggle("hidden", !now);
+  $("#tvBoard").classList.toggle("hidden", !t.app);
+  $("#tvCec").textContent = !s ? "" : s.cec ? "The TV's own remote works here (HDMI-CEC): OK pauses, left/right skip, back stops."
+    : "The TV's own remote isn't connected (no HDMI-CEC on this box or TV). Phones are the remote.";
   loadJellyfin().catch(() => {});
 }
+async function saveQuiet() {
+  try {
+    await api("PUT", "/api/admin/tv-out", { quiet: { on: $("#tvQuiet").checked, from: $("#tvFrom").value || "23:00", to: $("#tvTo").value || "07:00" } });
+    msg($("#tvMsg"), "", true);
+  } catch (err) { msg($("#tvMsg"), err.message, false); }
+  loadTv().catch(() => {});
+}
+$("#tvQuiet").addEventListener("change", saveQuiet);
+$("#tvFrom").addEventListener("change", saveQuiet);
+$("#tvTo").addEventListener("change", saveQuiet);
+$("#tvBoard").addEventListener("click", e => busy(e.target, async () => {
+  try { await api("PUT", "/api/tv-out/app", { app: null }); } catch (err) { msg($("#tvMsg"), err.message, false); }
+  await loadTv().catch(() => {});
+}));
 async function loadJellyfin() {
   let j;
   try { j = await api("GET", "/api/tv/jellyfin"); }

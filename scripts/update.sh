@@ -54,6 +54,12 @@ case ",$profiles," in
       export COMPOSE_PROFILES
     fi ;;
 esac
+# The TV's own remote (HDMI-CEC, decision 0036): hand the kiosk the CEC device if the box has
+# one. Without it compose maps /dev/null there and the remote stays off.
+if [ -c /dev/cec0 ] && ! grep -q '^KIOSK_CEC=' .env; then
+  KIOSK_CEC=/dev/cec0
+  export KIOSK_CEC
+fi
 docker compose pull --ignore-buildable
 docker compose up -d --build --remove-orphans
 

@@ -151,6 +151,7 @@
     "name": "Party Quiz",
     "description": "Quiz night for 2 to 10 people: phones are the buzzers, a TV or laptop shows the board. Thousands of travel questions.",
     "path": "/quiz/",
+    "tv": "screen",
     "monogram": "Qz",
     "color": "#ffc531",
     "category": "Games",

@@ -126,6 +126,14 @@ Served by FastAPI at `/admin/` (`StaticFiles(html=True)`). It has a login card a
    `available` (the box has an HDMI connector). `loadTv()` (called from `loadApps()`) writes the state:
    kiosk not installed (no `hdmi` profile) / TV Board off on the menu / showing / switched off / no TV.
    The checkbox → `PUT /api/admin/tv-out {enabled}` (reverts on error).
+   Decision 0036: `loadTv()` also reads the TV player's `GET /api/tv/state?since=0` (ignored when
+   there's no kiosk). *Now on the TV* (`#tvNowRow`/`#tvNow`): quiet hours with a dark screen, else
+   the film, photos or app on it with who sent it; *Back to TV Board* (`#tvBoard`, only while an app
+   is on) → `PUT /api/tv-out/app {app: null}`. *Quiet hours* (`#tvQuiet` + `#tvFrom`/`#tvTo` time
+   inputs, row hidden while off; `#tvZone` shows `tz`): any change → `saveQuiet()` → `PUT
+   /api/admin/tv-out {quiet: {on, from, to}}` (empty times fall back to 23:00 / 07:00); the inputs
+   aren't overwritten while focused. `#tvCec`: whether the TV's own remote (HDMI-CEC) works, from
+   the state's `cec`.
    *Jellyfin on the TV* (`#jfWrap`, decision 0032): `loadJellyfin()` (from `loadTv()`) reads
    `GET /api/tv/jellyfin` (the kiosk's TV player); hidden when that fails (no kiosk). Server, user,
    password, highest bitrate → `PUT /api/tv/jellyfin` (the password field is cleared after);

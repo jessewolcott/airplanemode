@@ -58,9 +58,17 @@ from `/api/apps` when `COMPOSE_PROFILES` lacks `llm` (decision 0017).
     "from": "drop",
     "types": ["video/*", "audio/*"],
     "url": "/cinema/#play={id}"   // {id} = the item's id in the offering app
-  }
+  },
+  "tv": "screen"                  // optional (decision 0036): the app's TV page, relative to "path"
 }
 ```
+
+`tv` (today only Party Quiz: `"screen"`): letters, digits, `/ _ . -`, no `..` (`TV_PAGE_RE` in
+`admin/main.py`). Such an app is listed in `GET /api/tv-out`'s `apps` and anyone can put it on the
+HDMI TV with `PUT /api/tv-out/app {app}` (see [admin-service.md](admin-service.md#public)). The
+kiosk's shell page loads it in a frame as `<path><tv>?addr=<box>&tv=1`; the page should send
+`parent.postMessage({type: "airplanemode:tv-done"}, location.origin)` when it has nothing left
+to show, and the shell goes back to TV Board ([tv-player.md](tv-player.md#the-shell-page-kioskscreenhtml-decision-0036)).
 
 Consumers of this file:
 - The landing page (via `GET /api/apps`, falling back to the static `/apps.json`).
@@ -69,6 +77,7 @@ Consumers of this file:
 - Drop reads `GET /api/apps` and shows *Play in <name>* on items whose MIME type matches an
   app with `opens.from == "drop"` (audio/video only if the browser can play the format; other
   types, like Doom's `application/x-doom-wad`, always).
+- The admin service's `tv_apps()` (the `tv` field, decision 0036).
 - CI (`jq -r '.[].path'`), which checks the route and the service exist.
 
 ## Platform services for apps
@@ -79,6 +88,9 @@ Consumers of this file:
   200 or 401. Cache briefly (Drop: 30 s). Apps share the admin panel's origin, so the browser
   sends them that cookie.
 - The shared model at `http://llm:8080` (R6S profile only).
+- The HDMI TV (decision 0036, from the browser): `GET /api/tv-out` (`app`, `apps`), `PUT
+  /api/tv-out/app`, and the TV player's `/api/tv/*` (films and Drop photos; see
+  [tv-player.md](tv-player.md)).
 
 ## Adding an app to the box (this repo)
 

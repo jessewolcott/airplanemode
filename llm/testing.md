@@ -47,6 +47,7 @@ What each test covers:
 | `test_model_apps_only_with_the_model` | Decision 0017: without `llm` in `COMPOSE_PROFILES` the model apps drop out of `/api/apps` and the admin list, and switching one gives 404 |
 | `test_where` | Decision 0030: `parse_trace`, no lookup offline, every 30 min while online, at once when the uplink returns, skipped under a full-tunnel VPN, the answer kept offline, the admin switch (off forgets it) |
 | `test_tv_out` | Decision 0031: no connectors → not available; DP connectors don't count; a connected HDMI-A shows TV Board; hiding TV Board or the admin switch turns `show` off; `page` carries `?addr=`; the mock's `HDMI-A-1` |
+| `test_tv_apps_and_quiet_hours` | Decision 0036: `apps` lists only apps with a valid `tv` (not `../admin/`, not a URL); `PUT /api/tv-out/app` needs the header (403), 404 for an app without a TV page or unknown, stores `by` from who's who, `null` goes back; hiding the app or `TV_APP_MAX` drops it; 409 with TV Board switched off; quiet hours: bad `HH:MM` → 400, `quiet_now` over midnight, edges (`from` in, `to` out), in Asia/Tokyo (skipped without tzdata), daytime range, off |
 | `test_time_zone_from_the_phones` | Decision 0031: bad zones ignored (incl. `UTC`), majority wins over the latest, a phone changing its zone, three-part zones, old votes expire and the last answer stays, `/api/status?tz=` reaches `/api/tv-out`'s `tz` |
 | `test_panel_script_names_are_unique` | No top-level name declared twice in the admin panel's script (that's a SyntaxError that kills the whole panel) |
 | `test_logout` | Logout → 401 |
@@ -142,13 +143,37 @@ MSYS_NO_PATHCONV=1 docker run -d --name kiosk --network airplanemode --shm-size 
 curl -X POST localhost:8080/api/mock/world -H 'Content-Type: application/json' -d '{"hdmi": true}'
 curl 'localhost:8080/api/status?tz=Asia/Tokyo'          # a "phone" reports its zone
 MSYS_NO_PATHCONV=1 docker exec kiosk /kiosk/screenshot.sh > tv.png
-docker logs kiosk          # kiosk: showing http://proxy/tv/screen?addr=... (time zone Asia/Tokyo)
+docker logs kiosk          # kiosk: showing http://proxy/api/tv/screen (time zone Asia/Tokyo)
 docker rm -f kiosk
 ```
-`{"hdmi": false}` stops it; a different zone restarts Chromium in it. `MSYS_NO_PATHCONV=1` only
+`{"hdmi": false}` stops it; a different zone restarts Chromium in it (only while nothing is on
+the TV, decision 0036). `MSYS_NO_PATHCONV=1` only
 matters in Git Bash on Windows. Restarting `admin` resets the mock HDMI port to unplugged.
 To try a new `tvplayer.py` without rebuilding: `docker cp kiosk/tvplayer.py kiosk:/kiosk/` and
-`docker exec kiosk pkill -f tvplayer.py` (run.sh starts it again within 5 s).
+`docker exec kiosk pkill -f tvplayer.py` (run.sh starts it again within 5 s). The same for
+`kiosk/screen.html` (served fresh on every load; reload by restarting cage, e.g. `{"hdmi": false}`
+then `true`).
+
+### Apps, photos and quiet hours on the TV (decision 0036)
+
+What worked in the dev stack:
+- `PUT /api/tv-out/app` answers 409 unless admin's `GET /api/tv-out` says `kiosk: true`, which
+  needs the `hdmi` profile. Give admin it with a throwaway override file passed as a third `-f`:
+  ```yaml
+  services:
+    admin:
+      environment:
+        COMPOSE_PROFILES: "llm,hdmi"
+  ```
+  (`docker compose -f compose.yaml -f compose.dev.yaml -f <that file> up -d admin`). The kiosk
+  itself still starts by hand as above.
+- Add `-e KIOSK_QUIET_IDLE=10` to the kiosk's `docker run` to see quiet hours darken the screen
+  after 10 s instead of 10 min (set quiet hours around the current time in the admin panel).
+- Photos need Drop files: upload with the header `X-Drop: 1` (as the admin), then `POST
+  /api/tv/photos {items: [{path: "/drop/api/files/<id>"}]}` with `X-AirplaneMode: 1`.
+- An app: `PUT /api/tv-out/app {"app": "quiz"}` (header `X-AirplaneMode: 1`); the screenshot shows
+  Party Quiz's board in the frame; `{"app": null}` goes back.
+- HDMI-CEC can't be tried without a device; `t_cec` covers it with a fake `cec-ctl`.
 
 ### Films on the TV and Jellyfin
 
@@ -183,4 +208,6 @@ hotspot change survives reboot, **8080 not reachable from the upstream side**, a
 window opens, only web gets out, the tunnel comes back after sign-in; how long netifd takes),
 the router helper (`ubus -v list airplanemode` on FriendlyWrt and GL.iNet), devices +
 pause (also with the VPN), data use accuracy, model tokens/s (update decision 0003),
-temperature/power. Keep this list current when behaviour changes.
+temperature/power, TV Board on a real TV, TV mode (`/dev/dri`, HDMI), films + Jellyfin on the TV,
+and decision 0036's apps/photos/music bar/quiet hours on the TV plus HDMI-CEC (`/dev/cec0` on
+FriendlyWrt? `cec-ctl --monitor` in the container?). Keep this list current when behaviour changes.

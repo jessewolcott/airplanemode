@@ -1,5 +1,6 @@
 """Admin API tests against the mock router.  Run: python admin/tests/test_admin.py"""
 import asyncio
+import json
 import os
 import sys
 import tempfile
@@ -736,6 +737,74 @@ def test_tv_out():
         assert ok(c.get("/api/tv-out"))["outputs"] == ["HDMI-A-1"]
     finally:
         main.DRM_DIR, main.mock_hdmi, main.APPS_FILE = saved
+
+
+def test_tv_apps_and_quiet_hours():
+    """Decision 0036: an app's TV page on the TV (anyone, back to TV Board by itself after 4 h or
+    when hidden), and quiet hours in the box's time zone."""
+    drm = Path(tempfile.mkdtemp(prefix="am-drm-"))
+    saved = main.DRM_DIR, main.mock_hdmi, main.APPS_FILE, main.profile_on
+    apps = drm / "apps.json"
+    apps.write_text(json.dumps([
+        {"id": "tv", "name": "TV Board", "path": "/tv/", "uses_llm": False},
+        {"id": "quiz", "name": "Party Quiz", "path": "/quiz/", "tv": "screen", "uses_llm": False},
+        {"id": "bad", "name": "Bad", "path": "/bad/", "tv": "../admin/", "uses_llm": False},
+        {"id": "abs", "name": "Abs", "path": "/abs/", "tv": "http://evil/", "uses_llm": False},
+        {"id": "drop", "name": "Drop", "path": "/drop/", "uses_llm": False}]))
+    main.DRM_DIR, main.mock_hdmi, main.APPS_FILE = drm, True, apps
+    main.profile_on = lambda name: name == "hdmi" or saved[3](name)
+    main.store.data.pop("tv_app", None)
+    try:
+        t = ok(c.get("/api/tv-out"))
+        assert t["apps"] == [{"id": "quiz", "name": "Party Quiz", "page": "/quiz/screen"}], t["apps"]
+        assert t["app"] is None and t["quiet"] == {"on": False, "from": "23:00", "to": "07:00", "now": False}, t
+        assert c.put("/api/tv-out/app", json={"app": "quiz"}).status_code == 403     # no header
+        for bad in ("drop", "bad", "abs", "nope"):
+            assert c.put("/api/tv-out/app", headers={"X-AirplaneMode": "1"}, json={"app": bad}).status_code == 404, bad
+        ok(c.put("/api/me", headers={"X-AirplaneMode": "1"}, json={"name": "Sam", "avatar": main.AVATARS[0]}))
+        t = ok(c.put("/api/tv-out/app", headers={"X-AirplaneMode": "1"}, json={"app": "quiz"}))
+        assert t["app"]["id"] == "quiz" and t["app"]["page"].startswith("/quiz/screen?addr=") and t["app"]["by"]["name"] == "Sam", t
+        ok(c.delete("/api/me", headers={"X-AirplaneMode": "1"}))
+        t = ok(c.put("/api/tv-out/app", headers={"X-AirplaneMode": "1"}, json={"app": None}))
+        assert t["app"] is None
+        # hiding the app takes it off the TV; so does TV_APP_MAX
+        ok(c.put("/api/tv-out/app", headers={"X-AirplaneMode": "1"}, json={"app": "quiz"}))
+        ok(c.put("/api/admin/apps/quiz", headers=H, json={"enabled": False}))
+        t = ok(c.get("/api/tv-out"))
+        assert t["app"] is None and t["apps"] == [] and "tv_app" not in main.store.data
+        ok(c.put("/api/admin/apps/quiz", headers=H, json={"enabled": True}))
+        ok(c.put("/api/tv-out/app", headers={"X-AirplaneMode": "1"}, json={"app": "quiz"}))
+        main.store.data["tv_app"]["since"] -= main.TV_APP_MAX + 1
+        assert ok(c.get("/api/tv-out"))["app"] is None
+        # nothing on the TV: 409
+        ok(c.put("/api/admin/tv-out", headers=H, json={"enabled": False}))
+        assert c.put("/api/tv-out/app", headers={"X-AirplaneMode": "1"}, json={"app": "quiz"}).status_code == 409
+        ok(c.put("/api/admin/tv-out", headers=H, json={"enabled": True}))
+        # quiet hours
+        for bad in ({"on": True, "from": "25:00", "to": "07:00"}, {"on": True, "from": "7", "to": "08:00"}):
+            assert c.put("/api/admin/tv-out", headers=H, json={"quiet": bad}).status_code == 400
+        w = ok(c.put("/api/admin/tv-out", headers=H, json={"quiet": {"on": True, "from": "22:30", "to": "06:00"}}))
+        assert w["enabled"] is True and w["quiet"]["on"] and w["quiet"]["from"] == "22:30", w
+        q = main.store.data["tv_quiet"]
+        utc = lambda h, m: 86400 * 3 + h * 3600 + m * 60
+        assert main.quiet_now(q, "UTC", utc(23, 0)) and main.quiet_now(q, "UTC", utc(5, 59))
+        assert not main.quiet_now(q, "UTC", utc(6, 0)) and not main.quiet_now(q, "UTC", utc(22, 29))
+        try:                                                     # Windows Pythons may lack tzdata
+            from zoneinfo import ZoneInfo
+            ZoneInfo("Asia/Tokyo")
+            assert main.quiet_now(q, "Asia/Tokyo", utc(14, 0))    # 23:00 in Tokyo
+        except ImportError:
+            pass
+        except Exception as e:
+            if type(e).__name__ != "ZoneInfoNotFoundError":
+                raise
+        day = {"on": True, "from": "13:00", "to": "15:00"}
+        assert main.quiet_now(day, "UTC", utc(14, 0)) and not main.quiet_now(day, "UTC", utc(15, 0))
+        assert not main.quiet_now({**day, "on": False}, "UTC", utc(14, 0))
+    finally:
+        main.DRM_DIR, main.mock_hdmi, main.APPS_FILE, main.profile_on = saved
+        main.store.data.pop("tv_app", None)
+        main.store.data.pop("tv_quiet", None)
 
 
 def test_time_zone_from_the_phones():

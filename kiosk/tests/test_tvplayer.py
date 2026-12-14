@@ -83,8 +83,13 @@ class FakeAdmin:
     async def is_admin(self, request):
         return request.cookies.get("am_admin") == self.admin_cookie
 
-    async def tv_showing(self):
-        return self.showing
+    async def tv_out(self):
+        return {"show": self.showing, "page": "/tv/screen?addr=192.168.2.1:8080", "tz": "Europe/Lisbon",
+                "app": None, "quiet": {"on": False, "from": "23:00", "to": "07:00", "now": False}}
+
+    async def clear_app(self):
+        self.cleared = getattr(self, "cleared", 0) + 1
+        return True
 
 
 def fake_jellyfin(log, transcode=False):
@@ -370,10 +375,203 @@ def t_track_map():
     assert tvplayer.clean_title("x" * 200) == "x" * 120 and tvplayer.clean_title("\n") == "Video"
 
 
+# ---------------------------------------------------------------- decision 0036
+PHOTO = "/drop/api/files/00000000000000a{}"
+
+
+async def t_photos(tmp):
+    c, hub, player, _ = await make_client(tmp)
+    try:
+        items = [{"path": PHOTO.format(i), "title": f"p{i}.jpg"} for i in range(3)]
+        assert (await c.post("/api/tv/photos", json={"items": items})).status == 403            # no header
+        for bad in [[], [{"path": "http://evil/x.jpg"}], [{"path": FILE + "/../x"}], "x",
+                    [{"path": PHOTO.format(1)}] * (tvplayer.MAX_PHOTOS + 1)]:
+            r = await c.post("/api/tv/photos", json={"items": bad}, headers=H)
+            assert r.status == 400, (bad if not isinstance(bad, list) or len(bad) < 5 else "too many", r.status)
+        # a film is playing: photos replace it
+        await c.post("/api/tv/play", json={"path": FILE, "title": "Film"}, headers=H)
+        assert player.now
+        r = await c.post("/api/tv/photos", json={"items": items, "start": 1, "interval": 1, "title": "Lisbon"},
+                         headers={**H, "X-Forwarded-For": "192.168.2.163"})
+        d = await r.json()
+        assert r.status == 200 and d["playing"] is None and not player.now, d
+        p = d["photos"]
+        assert p["title"] == "Lisbon" and p["index"] == 1 and p["interval"] == 3 and p["by"]["name"] == "Sam", p
+        assert [x["path"] for x in p["items"]] == [PHOTO.format(i) for i in range(3)]
+        assert hub.busy()
+        # controls
+        ctl = lambda k: c.post("/api/tv/photos/control", json={"type": k}, headers=H)
+        assert (await (await ctl("next")).json())["photos"]["index"] == 2
+        assert (await (await ctl("next")).json())["photos"]["index"] == 0       # wraps
+        assert (await (await ctl("prev")).json())["photos"]["index"] == 2
+        assert (await (await ctl("pause")).json())["photos"]["paused"] is True
+        assert (await (await ctl("toggle")).json())["photos"]["paused"] is False
+        assert (await ctl("explode")).status == 400
+        # the timer moves on by itself (interval clamped to 3 s; pretend time passes)
+        tvplayer_photos = c.server.app["photos"]
+        tvplayer_photos.now["interval"] = 0.05
+        tvplayer_photos._restart_timer()
+        await until(lambda: hub.photos and hub.photos["index"] != 2, "the slideshow to move on")
+        # a film replaces the photos
+        await c.post("/api/tv/play", json={"path": FILE, "title": "Film"}, headers=H)
+        assert hub.photos is None and player.now
+        await c.post("/api/tv/control", json={"type": "stop"}, headers=H)
+        assert (await ctl("next")).status == 409                                # nothing to steer
+    finally:
+        await c.close()
+
+
+async def t_screen_and_display(tmp):
+    c, hub, player, admin = await make_client(tmp)
+    try:
+        r = await c.get("/api/tv/screen")
+        body = await r.text()
+        assert r.status == 200 and "airplanemode:tv-done" in body and r.headers["Cache-Control"] == "no-store"
+        app = c.server.app
+        await tvplayer.tv_tick(app, await admin.tv_out(), True, now=1000)
+        d = await (await c.get("/api/tv/display")).json()
+        assert d == {"on": True, "tz": "Europe/Lisbon", "busy": False}, d
+        s = await (await c.get("/api/tv/state")).json()
+        assert s["tv"] == {"page": "/tv/screen?addr=192.168.2.1:8080", "app": None, "quiet": False, "tz": "Europe/Lisbon"}, s
+        # an app on the TV; bad pages and zones from the admin are refused
+        t = await admin.tv_out()
+        t["app"] = {"id": "quiz", "name": "Party Quiz", "page": "/quiz/screen", "by": {"name": "Sam", "avatar": "🦊"}}
+        await tvplayer.tv_tick(app, t, True, now=1001)
+        assert hub.tv["app"]["page"] == "/quiz/screen" and hub.busy()
+        assert (await (await c.get("/api/tv/display")).json())["busy"] is True
+        for page in ["javascript:alert(1)", "//evil.example/", "/quiz/screen\"><script>"]:
+            t["app"]["page"] = page
+            assert tvplayer.tv_view(t)["app"] is None, page
+        assert tvplayer.tv_view({**t, "tz": "../../etc/passwd"})["tz"] == "UTC"
+        assert tvplayer.tv_view({**t, "page": "http://evil/"})["page"] is None
+    finally:
+        await c.close()
+
+
+async def t_quiet_hours(tmp):
+    """Quiet hours: dark once nothing has been on for QUIET_IDLE; something to play wakes it."""
+    c, hub, player, admin = await make_client(tmp)
+    try:
+        app = c.server.app
+        cec = app["cec"]
+        calls = []
+
+        async def fake_run(*args):
+            calls.append(args)
+            return True
+        cec.run = fake_run
+        hub.cec = True
+        t = await admin.tv_out()
+        t["quiet"]["now"] = True
+        q = tvplayer.QUIET_IDLE
+        hub.last_busy = 1000.0
+        await tvplayer.tv_tick(app, t, True, now=1000 + q - 1)
+        assert hub.display and hub.ready
+        await tvplayer.tv_tick(app, t, True, now=1000 + q + 1)
+        assert not hub.display and not hub.ready
+        await until(lambda: ("--to", "0", "--standby") in calls, "CEC standby")
+        assert (await (await c.get("/api/tv/display")).json())["on"] is False
+        # a phone plays something: the screen wakes; "cage" comes up a moment later
+        saved = tvplayer.WAKE_WAIT
+        tvplayer.WAKE_WAIT = 3
+
+        async def cage_comes_up():
+            await until(lambda: hub.display, "display on")
+            await asyncio.sleep(0.2)
+            await tvplayer.tv_tick(app, t, True)
+        task = asyncio.create_task(cage_comes_up())
+        r = await c.post("/api/tv/play", json={"path": FILE, "title": "Late film"}, headers=H)
+        await task
+        assert r.status == 200 and player.now and hub.ready, await r.text()
+        assert ("--to", "0", "--image-view-on") in calls
+        # while it plays it stays on, even in quiet hours
+        await tvplayer.tv_tick(app, t, True, now=time_now() + 10 * q)
+        assert hub.display
+        await c.post("/api/tv/control", json={"type": "stop"}, headers=H)
+        # TV unplugged: no waking, 409
+        admin.showing = False
+        t2 = await admin.tv_out()
+        await tvplayer.tv_tick(app, t2, False)
+        tvplayer.WAKE_WAIT = 0.3
+        r = await c.post("/api/tv/play", json={"path": FILE}, headers=H)
+        assert r.status == 409
+        tvplayer.WAKE_WAIT = saved
+    finally:
+        await c.close()
+
+
+def time_now():
+    import time
+    return time.monotonic()
+
+
+async def t_cec(tmp):
+    """The TV's remote through a fake cec-ctl that prints what the real one prints in monitor mode."""
+    fake = tmp / "cec-ctl"
+    log = tmp / "cec.log"
+    fake.write_text("#!/bin/sh\n"
+                    f'echo "$@" >> {log}\n'
+                    'case "$*" in *--monitor*)\n'
+                    "  sleep 0.3\n"
+                    "  for k in 0x44 0x04 0x41; do\n"
+                    '    echo "Received from TV to Playback Device 1 (0 to 4): USER_CONTROL_PRESSED (0x44):"\n'
+                    '    echo "	ui-cmd: something ($k)"\n'
+                    "    sleep 0.1\n"
+                    "  done\n"
+                    "  sleep 30 ;;\n"
+                    "esac\n")
+    fake.chmod(0o755)
+    dev = Path("/dev/zero")                                  # a character device that isn't /dev/null (major 1 too)
+    saved = tvplayer.CEC_CTL, tvplayer.CEC_DEVICE
+    tvplayer.CEC_CTL = str(fake)
+    c, hub, player, _ = await make_client(tmp)
+    try:
+        app = c.server.app
+        cec = app["cec"]
+        tvplayer.CEC_DEVICE = str(dev)
+        assert not cec.present()                             # major 1: compose's stand-in, off
+        cec.present = lambda: True
+        tvplayer.CEC_DEVICE = "/dev/cec-test"
+        keys = []
+
+        async def on_key(k):
+            keys.append(k)
+            await tvplayer.remote_key(app, k)
+        cec.on_key = on_key
+        await c.post("/api/tv/play", json={"path": FILE, "title": "Film"}, headers=H)
+        player.now["paused"] = True
+        cec.start()
+        await until(lambda: len(keys) == 3, "three keys", timeout=5)
+        assert keys == ["play", "right", "vol_up"], keys
+        assert hub.cec is True
+        mpv = FakeMpv.instances[-1]
+        assert ["set_property", "pause", False] in mpv.sent and ["seek", 30.0, "relative"] in mpv.sent, mpv.sent
+        assert any(cmd[:2] == ["set_property", "volume"] for cmd in mpv.sent)
+        first = log.read_text().splitlines()[0]
+        assert "--playback" in first and "AirplaneMode" in first, first
+        # photos: left/right step through; back stops
+        await c.post("/api/tv/photos", json={"items": [{"path": PHOTO.format(i)} for i in range(3)]}, headers=H)
+        await tvplayer.remote_key(app, "right")
+        assert hub.photos["index"] == 1
+        await tvplayer.remote_key(app, "back")
+        assert hub.photos is None
+        # an app on the TV: back goes to TV Board
+        hub.tv = {**hub.tv, "app": {"id": "quiz", "name": "Party Quiz", "page": "/quiz/screen", "by": None}}
+        await tvplayer.remote_key(app, "back")
+        assert getattr(app["admin"], "cleared", 0) == 1
+        await cec.stop()
+    finally:
+        tvplayer.CEC_CTL, tvplayer.CEC_DEVICE = saved
+        await c.close()
+
+
+
 def main():
     tests = [("play from a phone", t_play_from_a_phone), ("remote", t_remote), ("long-poll", t_long_poll),
              ("jellyfin (direct stream)", lambda tmp: t_jellyfin(tmp, False)),
-             ("jellyfin (transcode)", lambda tmp: t_jellyfin(tmp, True))]
+             ("jellyfin (transcode)", lambda tmp: t_jellyfin(tmp, True)),
+             ("photos", t_photos), ("shell page + display", t_screen_and_display),
+             ("quiet hours", t_quiet_hours), ("HDMI-CEC remote", t_cec)]
     t_track_map()
     print("ok   track map, device profile, titles")
     for name, fn in tests:

@@ -34,7 +34,9 @@ Admin (password, cookie session):
   PUT  /api/admin/where {enabled}                           (turn that lookup on or off)
   GET  /api/tv-out                                          (public: is a TV on the box's HDMI port, and should
                                                              the kiosk show TV Board on it; decision 0031)
-  PUT  /api/admin/tv-out {enabled}                          (TV Board on the HDMI port on or off)
+  PUT  /api/admin/tv-out {enabled, quiet: {on, from, to}}   (TV Board on the HDMI port on or off; quiet hours)
+  PUT  /api/tv-out/app {app}                                (anyone: an app's TV page on the TV, or null = TV
+                                                             Board; X-AirplaneMode: 1; decision 0036)
   POST /api/admin/devices/{mac}/pause {paused}              (internet off for one device; box apps still work)
   GET  /api/admin/usage       data used per uplink network, and on the current one
   DELETE /api/admin/usage
@@ -64,13 +66,15 @@ import re
 import secrets
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from router import (UPSTREAM_SECURITY, VPN_FRESH, MockRouter, OpenWrtRouter, RouterError, check_key, check_mac,
                     check_ssid)
@@ -1001,25 +1005,115 @@ def box_address():
     return ip if port == "80" else f"{ip}:{port}"
 
 
+TV_APP_MAX = 4 * 3600                       # an app on the TV goes back to TV Board after this
+TV_PAGE_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9/_.-]{0,63}")
+HHMM_RE = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
+QUIET_DEFAULT = {"on": False, "from": "23:00", "to": "07:00"}
+
+
+class Quiet(BaseModel):
+    on: bool
+    start: str = Field(alias="from")
+    to: str
+
+
 class TvOut(BaseModel):
-    enabled: bool
+    enabled: bool | None = None
+    quiet: Quiet | None = None
+
+
+class TvApp(BaseModel):
+    app: str | None = None
+
+
+def tv_apps():
+    """Apps with a TV page (apps.json "tv", relative to the app's path) that are on the menu."""
+    hidden, out = hidden_apps(), []
+    for a in installed_apps():
+        page, path = a.get("tv"), a.get("path")
+        if a["id"] in hidden or not isinstance(page, str) or not isinstance(path, str):
+            continue
+        if not TV_PAGE_RE.fullmatch(page) or ".." in page or not re.fullmatch(r"/[a-z0-9-]+/", path):
+            continue
+        out.append({"id": a["id"], "name": a.get("name") or a["id"], "page": path + page})
+    return out
+
+
+def tv_app_now(now=None):
+    """The app on the TV, or None (dropped after TV_APP_MAX, or once it's hidden or gone)."""
+    cur = store.data.get("tv_app")
+    if not cur:
+        return None
+    now = time.time() if now is None else now
+    match = next((a for a in tv_apps() if a["id"] == cur.get("id")), None)
+    if not match or now - cur.get("since", 0) > TV_APP_MAX:
+        store.data.pop("tv_app", None)
+        store.save()
+        return None
+    # ?addr= like TV Board's page: inside the kiosk the box is "proxy", which phones can't open
+    return {**match, "page": f"{match['page']}?addr={box_address()}", "by": cur.get("by"), "since": cur.get("since")}
+
+
+def quiet_now(q, zone, now=None):
+    """Are we inside the quiet hours [from, to) in the box's time zone? (Over midnight works.)"""
+    if not q.get("on"):
+        return False
+    try:
+        local = datetime.fromtimestamp(time.time() if now is None else now, ZoneInfo(zone))
+    except Exception:
+        local = datetime.fromtimestamp(time.time() if now is None else now, timezone.utc)
+    hm = local.strftime("%H:%M")
+    a, b = q["from"], q["to"]
+    return (a <= hm < b) if a <= b else (hm >= a or hm < b)
 
 
 @app.get("/api/tv-out")
 async def tv_out():
     """Public. The kiosk container polls this: `show` = a TV is plugged in, the admin didn't
-    turn it off, and TV Board is installed and on the menu."""
+    turn it off, and TV Board is installed and on the menu. `app` = an app's TV page shown
+    instead of TV Board (decision 0036); `quiet` = the admin's quiet hours."""
     h = hdmi_status()
     enabled = not store.data.get("tv_out_off")
     board = any(a["id"] == "tv" for a in installed_apps()) and "tv" not in hidden_apps()
+    zone = box_tz()
+    q = {**QUIET_DEFAULT, **(store.data.get("tv_quiet") or {})}
     # kiosk: the "hdmi" profile (the kiosk container) runs; without it nothing draws on the TV.
-    return {**h, "enabled": enabled, "board": board, "kiosk": profile_on("hdmi"), "page": f"{TV_PAGE}?addr={box_address()}", "tz": box_tz(),
-            "show": h["connected"] and enabled and board}
+    return {**h, "enabled": enabled, "board": board, "kiosk": profile_on("hdmi"), "page": f"{TV_PAGE}?addr={box_address()}", "tz": zone,
+            "show": h["connected"] and enabled and board,
+            "app": tv_app_now(), "apps": tv_apps(), "quiet": {**q, "now": quiet_now(q, zone)}}
 
 
 @app.put("/api/admin/tv-out")
 async def set_tv_out(body: TvOut, _=Depends(require_admin)):
-    store.data["tv_out_off"] = not body.enabled
+    if body.enabled is not None:
+        store.data["tv_out_off"] = not body.enabled
+    if body.quiet is not None:
+        for v in (body.quiet.start, body.quiet.to):
+            if not HHMM_RE.fullmatch(v):
+                raise HTTPException(400, "Times are HH:MM, like 23:00.")
+        store.data["tv_quiet"] = {"on": body.quiet.on, "from": body.quiet.start, "to": body.quiet.to}
+    store.save()
+    return await tv_out()
+
+
+@app.put("/api/tv-out/app")
+async def set_tv_app(body: TvApp, request: Request, response: Response):
+    """Anyone on the hotspot: put an app's TV page on the TV, or go back to TV Board (null)."""
+    _require_header(request)
+    if body.app is None:
+        if store.data.pop("tv_app", None) is not None:
+            store.save()
+        return await tv_out()
+    match = next((a for a in tv_apps() if a["id"] == body.app), None)
+    if not match:
+        raise HTTPException(404, "That app can't go on the TV.")
+    state = await tv_out()
+    if not state["show"] or not state["kiosk"]:
+        raise HTTPException(409, "The TV isn't on. Plug it in, or switch TV Board on.")
+    pid, _ = await _who(request, response)
+    me = _me(pid)
+    store.data["tv_app"] = {"id": match["id"], "since": time.time(),
+                            "by": {"name": me["name"], "avatar": me["avatar"]} if me["known"] else None}
     store.save()
     return await tv_out()
 

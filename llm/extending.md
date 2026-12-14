@@ -71,7 +71,8 @@ See [apps.md](apps.md#adding-an-app-to-the-box-this-repo). Summary: an app repo 
 `docs/app-contract.md` and a released, public arm64 image. Then in this repo: a `compose.yaml` service
 (pinned tag; `profiles: ["llm"]` if it uses the model), a `Caddyfile` `redir` + `handle_path`, a `portal/apps.json`
 entry (`uses_llm` for a model app), a `<ID>_MEM` in each `hardware/*.env` that runs it, a `compose.dev.yaml` build override, and the README table. Push and let CI check it.
-To have Drop offer it, add `opens`.
+To have Drop offer it, add `opens`. To give it a page on the HDMI TV, add `"tv": "<page>"`
+(decision 0036; the page gets `?addr=…&tv=1` and posts `airplanemode:tv-done` when it's done).
 
 ## A new hardware profile
 

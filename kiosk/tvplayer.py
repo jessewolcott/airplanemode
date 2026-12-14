@@ -12,8 +12,16 @@ Two ways in:
   as a cast target ("Play on" in the Jellyfin apps). Only Jellyfin's access token is kept,
   never the password.
 
+Since decision 0036 it also serves the page Chromium shows (/api/tv/screen: TV Board or an
+app's TV page in a frame, photos, a now-playing bar for music), shows photos from Drop, puts
+the screen to sleep in the admin's quiet hours, and reads the TV's own remote over HDMI-CEC.
+
 API (all JSON):
-  GET    /api/tv/state?since=N      long-poll (25 s): {v, ready, playing, jellyfin}
+  GET    /api/tv/state?since=N      long-poll (25 s): {v, ready, playing, photos, tv, jellyfin, cec}
+  GET    /api/tv/screen             the page the kiosk's Chromium shows (never reloads)
+  GET    /api/tv/display            for run.sh: {on, tz, busy}: should cage run, in which zone
+  POST   /api/tv/photos {items: [{path, title?}], start?, interval?, title?}  Drop's photos
+  POST   /api/tv/photos/control {type}   next | prev | pause | resume | toggle | stop
   POST   /api/tv/play {path, title}  play a Drop file (header X-AirplaneMode: 1)
   POST   /api/tv/control {type, value?}
          type: pause | resume | toggle | seek (s) | skip (+/- s) | volume (0-100) | mute (bool)
@@ -52,6 +60,14 @@ AO = os.getenv("KIOSK_AO", "alsa")
 AUDIO_DEVICE = os.getenv("KIOSK_AUDIO_DEVICE", "")      # e.g. alsa/hdmi:CARD=hdmi0 (untested)
 POLL_WAIT = 25.0
 DEVICE_NAME = os.getenv("JELLYFIN_DEVICE_NAME", "AirplaneMode TV")
+CEC_DEVICE = os.getenv("KIOSK_CEC_DEVICE", "/dev/cec0")
+CEC_CTL = os.getenv("CEC_CTL", "cec-ctl")
+QUIET_IDLE = float(os.getenv("KIOSK_QUIET_IDLE", "600"))   # quiet hours: dark after this long with nothing on
+WAKE_WAIT = float(os.getenv("KIOSK_WAKE_WAIT", "20"))      # how long a play request waits for the screen
+MAX_PHOTOS = 500
+SCREEN_HTML = Path(__file__).with_name("screen.html")
+PAGE_RE = re.compile(r"^/(?![/.])(?!.*\.\.)[A-Za-z0-9/_.\-]*(\?[A-Za-z0-9_.:=&\-]*)?$")   # the box's own pages
+TZ_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_+\-]*(/[A-Za-z0-9_+\-]+){0,2}$")
 
 DROP_FILE_RE = re.compile(r"^/drop/api/files/[0-9a-f]{16}$")
 COOKIE_RE = re.compile(r"^[A-Za-z0-9_-]{20,64}$")
@@ -72,8 +88,16 @@ class Hub:
     def __init__(self):
         self.v = 1
         self.playing = None            # dict (see Player.public) or None
+        self.photos = None             # dict (see Photos.public) or None
         self.ready = False             # cage is up: TV Board on a plugged-in TV
         self.jellyfin = None           # {"user", "server"} when signed in and connected
+        self.tv = {"page": None, "app": None, "quiet": False, "tz": "UTC"}   # from the admin service
+        self.show = None               # the admin's "show" (None = not asked yet)
+        self.display = False           # should cage run (show, and not asleep in quiet hours)
+        self.last_busy = 0.0           # monotonic: when something was last on the TV
+        self.cec = False               # the TV's remote works (HDMI-CEC)
+        self.on_photos_stop = None     # set by make_app: stops the photos when a film starts
+        self.wake = None               # set by make_app: wake_screen(app), for Jellyfin
         self._changed = asyncio.Event()
 
     def bump(self):
@@ -82,7 +106,11 @@ class Hub:
         self._changed = asyncio.Event()
 
     def public(self):
-        return {"v": self.v, "ready": self.ready, "playing": self.playing, "jellyfin": self.jellyfin}
+        return {"v": self.v, "ready": self.ready, "playing": self.playing, "photos": self.photos,
+                "tv": self.tv, "jellyfin": self.jellyfin, "cec": self.cec}
+
+    def busy(self):
+        return bool(self.playing or self.photos or self.tv.get("app"))
 
     async def wait(self, since, timeout=POLL_WAIT):
         if since != self.v:
@@ -226,13 +254,15 @@ class Player:
                 "pos": round(pos, 1), "duration": n["duration"], "paused": n["paused"],
                 "buffering": n["buffering"], "volume": n["volume"], "muted": n["muted"],
                 "audio": n["audio"], "subs": n["subs"], "aid": n["aid"], "sid": n["sid"],
-                "item": n.get("item")}
+                "item": n.get("item"), "video": n.get("video", True)}
 
     def _publish(self):
         self.hub.playing = self.public()
         self.hub.bump()
 
     async def play(self, url, title, source, by, start=0.0, extra=(), item=None, meta=None):
+        if self.hub.on_photos_stop:                   # a film replaces the photos
+            await self.hub.on_photos_stop()
         async with self._lock:
             old = self.now
             if old:
@@ -289,6 +319,7 @@ class Player:
             elif prop == "track-list" and isinstance(val, list):
                 n["audio"] = [_track(t) for t in val if t.get("type") == "audio"]
                 n["subs"] = [_track(t) for t in val if t.get("type") == "sub"]
+                n["video"] = any(t.get("type") == "video" and not t.get("albumart") for t in val)
                 bump = True
             elif prop in ("aid", "sid"):
                 n[prop], bump = (val if isinstance(val, int) and not isinstance(val, bool) else None), True
@@ -365,6 +396,220 @@ def _bad(msg):
     return web.HTTPBadRequest(text=json.dumps({"detail": msg}), content_type="application/json")
 
 
+# ---------------------------------------------------------------- photos
+class Photos:
+    """Drop's photos on the TV (decision 0036). The shell page draws them; this keeps the list,
+    the current one and the timer, so every phone's remote sees the same thing."""
+
+    def __init__(self, hub):
+        self.hub = hub
+        self.now = None
+        self._task = None
+
+    def public(self):
+        n = self.now
+        if not n:
+            return None
+        return {"id": n["id"], "title": n["title"], "items": n["items"], "index": n["index"],
+                "paused": n["paused"], "interval": n["interval"], "by": n["by"]}
+
+    def _publish(self):
+        self.hub.photos = self.public()
+        self.hub.bump()
+
+    def _restart_timer(self):
+        if self._task:
+            self._task.cancel()
+        self._task = asyncio.create_task(self._tick()) if self.now and not self.now["paused"] else None
+
+    async def _tick(self):
+        with contextlib.suppress(asyncio.CancelledError):
+            while self.now and not self.now["paused"]:
+                await asyncio.sleep(self.now["interval"])
+                if self.now and not self.now["paused"] and len(self.now["items"]) > 1:
+                    self.now["index"] = (self.now["index"] + 1) % len(self.now["items"])
+                    self._publish()
+
+    async def show(self, items, start, interval, title, by):
+        self.now = {"id": secrets.token_hex(4), "title": clean_title(title, "Photos"), "items": items,
+                    "index": start, "paused": False, "interval": interval, "by": by}
+        self._publish()
+        self._restart_timer()
+
+    async def control(self, kind):
+        n = self.now
+        if not n:
+            raise web.HTTPConflict(text=json.dumps({"detail": "No photos on the TV."}), content_type="application/json")
+        if kind in ("next", "prev"):
+            n["index"] = (n["index"] + (1 if kind == "next" else -1)) % len(n["items"])
+        elif kind in ("pause", "resume", "toggle"):
+            n["paused"] = (not n["paused"]) if kind == "toggle" else kind == "pause"
+        elif kind == "stop":
+            await self.stop()
+            return
+        else:
+            raise _bad("Unknown control.")
+        self._publish()
+        self._restart_timer()                          # a full interval on the new photo
+
+    async def stop(self):
+        if self._task:
+            self._task.cancel()
+            self._task = None
+        if self.now:
+            self.now = None
+            self._publish()
+
+
+def photo_items(raw):
+    """[{path, title}] from a phone: Drop's files only, like films."""
+    if not isinstance(raw, list) or not raw:
+        raise _bad("Pick some photos.")
+    if len(raw) > MAX_PHOTOS:
+        raise _bad(f"At most {MAX_PHOTOS} photos at a time.")
+    out = []
+    for it in raw:
+        path = it.get("path") if isinstance(it, dict) else None
+        if not isinstance(path, str) or not DROP_FILE_RE.match(path):
+            raise _bad("Only Drop's files show on the TV.")
+        out.append({"path": path, "title": clean_title(it.get("title"), "")})
+    return out
+
+
+# ---------------------------------------------------------------- the TV's own remote
+CEC_KEYS = {0x00: "ok", 0x01: "up", 0x02: "down", 0x03: "left", 0x04: "right", 0x0D: "back",
+            0x41: "vol_up", 0x42: "vol_down", 0x43: "mute", 0x44: "play", 0x45: "stop", 0x46: "pause",
+            0x48: "left", 0x49: "right", 0x4B: "right", 0x4C: "left", 0x61: "ok", 0x64: "stop"}
+CEC_KEY_RE = re.compile(r"ui-cmd:.*\((0x[0-9a-fA-F]{1,2})\)")
+
+
+class Cec:
+    """HDMI-CEC through v4l-utils' cec-ctl (decision 0036): register as a playback device, read
+    the TV remote's keys, wake the TV when something starts, standby for quiet hours.
+    Untested on the R6S: whether its kernel gives the container a working /dev/cec0."""
+
+    def __init__(self, hub, on_key):
+        self.hub = hub
+        self.on_key = on_key           # async callback(name)
+        self._task = None
+
+    def present(self):
+        try:
+            st = os.stat(CEC_DEVICE)
+        except OSError:
+            return False
+        import stat as _stat
+        # compose maps /dev/null when the box has no CEC device (major 1 = mem devices)
+        return _stat.S_ISCHR(st.st_mode) and os.major(st.st_rdev) != 1
+
+    async def run(self, *args):
+        try:
+            proc = await asyncio.create_subprocess_exec(CEC_CTL, "-d", CEC_DEVICE, *args,
+                                                        stdin=asyncio.subprocess.DEVNULL,
+                                                        stdout=asyncio.subprocess.DEVNULL,
+                                                        stderr=asyncio.subprocess.DEVNULL)
+            return await asyncio.wait_for(proc.wait(), 10) == 0
+        except (OSError, asyncio.TimeoutError):
+            return False
+
+    def start(self):
+        if self.present():
+            self._task = asyncio.create_task(self._monitor())
+
+    async def stop(self):
+        if self._task:
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await self._task
+
+    async def _monitor(self):
+        fails = 0
+        while fails < 5:
+            if not await self.run("--playback", "--osd-name", "AirplaneMode"):
+                log.info("HDMI-CEC: %s doesn't answer; the TV's remote won't work", CEC_DEVICE)
+                return
+            started = time.monotonic()
+            try:
+                proc = await asyncio.create_subprocess_exec(CEC_CTL, "-d", CEC_DEVICE, "--monitor",
+                                                            stdin=asyncio.subprocess.DEVNULL,
+                                                            stdout=asyncio.subprocess.PIPE,
+                                                            stderr=asyncio.subprocess.DEVNULL)
+            except OSError:
+                return
+            self.hub.cec = True
+            self.hub.bump()
+            log.info("HDMI-CEC: listening to the TV's remote")
+            pressed = False
+            try:
+                while True:
+                    line = await proc.stdout.readline()
+                    if not line:
+                        break
+                    s = line.decode("utf-8", "replace")
+                    if "USER_CONTROL_PRESSED" in s:
+                        pressed = True
+                    elif pressed:
+                        m = CEC_KEY_RE.search(s)
+                        if m:
+                            pressed = False
+                            key = CEC_KEYS.get(int(m.group(1), 16))
+                            if key:
+                                with contextlib.suppress(Exception):
+                                    await self.on_key(key)
+            finally:
+                if proc.returncode is None:
+                    proc.terminate()
+                    with contextlib.suppress(Exception):
+                        await proc.wait()
+                self.hub.cec = False
+                self.hub.bump()
+            fails = fails + 1 if time.monotonic() - started < 60 else 0
+            await asyncio.sleep(5)
+
+    async def wake_tv(self):
+        if self.hub.cec:
+            await self.run("--to", "0", "--image-view-on")
+
+    async def standby_tv(self):
+        if self.hub.cec:
+            await self.run("--to", "0", "--standby")
+
+
+async def remote_key(app, key):
+    """What the TV remote's keys do: the film first, then the photos, then an app on the TV."""
+    player, photos = app["player"], app["photos"]
+    if player.now:
+        n = player.now
+        acts = {"ok": ("toggle", None), "play": ("resume", None), "pause": ("pause", None),
+                "left": ("skip", -10), "right": ("skip", 30), "stop": ("stop", None), "back": ("stop", None),
+                "up": ("volume", min(100, n["volume"] + 5)), "vol_up": ("volume", min(100, n["volume"] + 5)),
+                "down": ("volume", max(0, n["volume"] - 5)), "vol_down": ("volume", max(0, n["volume"] - 5)),
+                "mute": ("mute", not n["muted"])}
+        if key in acts:
+            await player.control(*acts[key])
+    elif photos.now:
+        acts = {"ok": "toggle", "play": "resume", "pause": "pause", "left": "prev", "right": "next",
+                "stop": "stop", "back": "stop"}
+        if key in acts:
+            await photos.control(acts[key])
+    elif app["hub"].tv.get("app") and key in ("back", "stop"):
+        await app["admin"].clear_app()
+
+
+def tv_view(t):
+    """The parts of the admin's /api/tv-out the shell page needs, checked."""
+    page = t.get("page") if isinstance(t.get("page"), str) and PAGE_RE.match(t.get("page") or "") else None
+    a = t.get("app")
+    app = None
+    if isinstance(a, dict) and isinstance(a.get("page"), str) and PAGE_RE.match(a["page"]):
+        by = a.get("by") if isinstance(a.get("by"), dict) else None
+        app = {"id": str(a.get("id") or "")[:32], "name": clean_title(a.get("name"), "App"), "page": a["page"],
+               "by": {"name": str(by.get("name") or "")[:20], "avatar": str(by.get("avatar") or "")[:8]} if by else None}
+    q = t.get("quiet") if isinstance(t.get("quiet"), dict) else {}
+    tz = t.get("tz") if isinstance(t.get("tz"), str) and TZ_RE.match(t.get("tz")) else "UTC"
+    return {"page": page, "app": app, "quiet": bool(q.get("now")), "tz": tz}
+
+
 # ---------------------------------------------------------------- the admin service
 class Admin:
     """Who's who names, the admin check, and whether the TV is showing (GET /api/tv-out)."""
@@ -410,12 +655,22 @@ class Admin:
         except Exception:
             return False
 
-    async def tv_showing(self):
+    async def tv_out(self):
+        """The admin's GET /api/tv-out, or None when it doesn't answer."""
         try:
             async with self.s.get(f"{ADMIN_URL}/api/tv-out", timeout=aiohttp.ClientTimeout(total=3)) as r:
-                return bool((await r.json()).get("show")) if r.status == 200 else None
+                return await r.json() if r.status == 200 else None
         except Exception:
             return None
+
+    async def clear_app(self):
+        """Back to TV Board (the TV's remote: "back" while an app is on)."""
+        try:
+            async with self.s.put(f"{ADMIN_URL}/api/tv-out/app", json={"app": None},
+                                  headers={"X-AirplaneMode": "1"}, timeout=aiohttp.ClientTimeout(total=3)) as r:
+                return r.status == 200
+        except Exception:
+            return False
 
 
 # ---------------------------------------------------------------- Jellyfin cast target
@@ -760,6 +1015,8 @@ class Jellyfin:
                 "sub": sub if sub is not None else src.get("DefaultSubtitleStreamIndex", -1),
                 "streams": streams}
         who = {"id": "", "name": c.get("user") or "Jellyfin", "avatar": ""}
+        if self.player.hub.wake and not await self.player.hub.wake():
+            raise RuntimeError("the TV isn't on")
         await self.player.play(url, title, "jellyfin", who, start, extra,
                                item={"jellyfin": item_id}, meta=meta)
 
@@ -855,6 +1112,12 @@ def make_app(admin=None, player=None, hub=None, watch_tv=True, jellyfin_path=Non
         app["session"] = aiohttp.ClientSession()
         app["admin"] = admin or Admin(app["session"])
         app["player"] = player or Player(hub)
+        app["photos"] = Photos(hub)
+        hub.on_photos_stop = app["photos"].stop
+        hub.wake = lambda: wake_screen(app)
+        app["cec"] = Cec(hub, lambda key: remote_key(app, key))
+        if watch_tv:
+            app["cec"].start()
         app["jellyfin"] = Jellyfin(app["session"], app["player"], path=jellyfin_path)
         app["jellyfin"].start()
         if watch_tv:
@@ -864,6 +1127,8 @@ def make_app(admin=None, player=None, hub=None, watch_tv=True, jellyfin_path=Non
         if app.get("watch"):
             app["watch"].cancel()
         await app["jellyfin"].stop()
+        await app["cec"].stop()
+        await app["photos"].stop()
         await app["player"].stop()
         await app["session"].close()
 
@@ -880,15 +1145,18 @@ def make_app(admin=None, player=None, hub=None, watch_tv=True, jellyfin_path=Non
         hub.playing = p.public()                      # fresh position
         return json_response(hub.public())
 
+    async def wake(request):
+        if not await wake_screen(request.app):
+            raise web.HTTPConflict(text=json.dumps({"detail": "The TV isn't on. Plug it in, or switch TV Board on."}),
+                                   content_type="application/json")
+
     async def play(request):
         need_header(request)
         d = await read_json(request)
         path = d.get("path")
         if not isinstance(path, str) or not DROP_FILE_RE.match(path):
             raise _bad("Only Drop's files play on the TV.")
-        if not hub.ready:
-            raise web.HTTPConflict(text=json.dumps({"detail": "The TV isn't on. Plug it in, or switch TV Board on."}),
-                                   content_type="application/json")
+        await wake(request)
         who = await request.app["admin"].whois(request) or {"id": "", "name": "Someone", "avatar": ""}
         start = d.get("start") or 0
         start = _num(start) if start else 0.0
@@ -908,6 +1176,38 @@ def make_app(admin=None, player=None, hub=None, watch_tv=True, jellyfin_path=Non
             await hub.wait(v0, 0.6)
         hub.playing = request.app["player"].public()
         return json_response(hub.public())
+
+    async def photos(request):
+        need_header(request)
+        d = await read_json(request)
+        items = photo_items(d.get("items"))
+        try:
+            start = int(d.get("start") or 0)
+            interval = int(d.get("interval") or 8)
+        except (TypeError, ValueError):
+            raise _bad("A number, please.") from None
+        if not 0 <= start < len(items):
+            start = 0
+        interval = max(3, min(60, interval))
+        await wake(request)
+        who = await request.app["admin"].whois(request) or {"id": "", "name": "Someone", "avatar": ""}
+        await request.app["player"].stop()            # photos replace a film
+        await request.app["photos"].show(items, start, interval, d.get("title"), who)
+        return json_response(hub.public())
+
+    async def photos_control(request):
+        need_header(request)
+        d = await read_json(request)
+        await request.app["photos"].control(str(d.get("type") or ""))
+        hub.last_busy = time.monotonic()
+        return json_response(hub.public())
+
+    async def screen(_request):
+        return web.Response(body=SCREEN_HTML.read_bytes(), content_type="text/html", charset="utf-8",
+                            headers={"Cache-Control": "no-store"})
+
+    async def display(_request):
+        return json_response({"on": hub.display, "tz": hub.tv["tz"], "busy": hub.busy()})
 
     async def need_admin(request):
         if not await request.app["admin"].is_admin(request):
@@ -937,6 +1237,10 @@ def make_app(admin=None, player=None, hub=None, watch_tv=True, jellyfin_path=Non
     app.router.add_get("/api/tv/state", state)
     app.router.add_post("/api/tv/play", play)
     app.router.add_post("/api/tv/control", control)
+    app.router.add_post("/api/tv/photos", photos)
+    app.router.add_post("/api/tv/photos/control", photos_control)
+    app.router.add_get("/api/tv/screen", screen)
+    app.router.add_get("/api/tv/display", display)
     app.router.add_get("/api/tv/jellyfin", jf_get)
     app.router.add_put("/api/tv/jellyfin", jf_put)
     app.router.add_delete("/api/tv/jellyfin", jf_delete)
@@ -944,20 +1248,62 @@ def make_app(admin=None, player=None, hub=None, watch_tv=True, jellyfin_path=Non
     return app
 
 
+async def wake_screen(app):
+    """Something should go on the TV. In quiet hours the screen may be asleep: wake it and wait
+    for cage (run.sh starts it within a poll or two). Also turns the TV on over HDMI-CEC.
+    False if the TV isn't on at all (unplugged, switched off, no TV Board)."""
+    hub = app["hub"]
+    hub.last_busy = time.monotonic()
+    if not hub.ready and hub.show:
+        hub.display = True
+        hub.bump()
+        await app["cec"].wake_tv()
+        deadline = time.monotonic() + WAKE_WAIT
+        while not hub.ready and time.monotonic() < deadline:
+            await asyncio.sleep(0.25)
+    elif hub.ready:
+        asyncio.create_task(app["cec"].wake_tv())
+    return hub.ready
+
+
 async def watch(app):
-    """Ready = the admin says TV Board is showing and cage's display socket exists. When it
-    stops showing, cage (and mpv with it) goes away; stop cleanly."""
+    """Every few seconds: the admin's TV answer (show, page, app, quiet hours, time zone), then
+    whether the screen should be on (`display`, which run.sh follows) and ready (cage is up)."""
     hub = app["hub"]
     while True:
-        showing = await app["admin"].tv_showing()
-        if showing is not None:
-            ready = showing and (RUNTIME / "wayland-0").exists()
-            if ready != hub.ready:
-                hub.ready = ready
-                if not ready:
-                    await app["player"].stop()
-                hub.bump()
+        await tv_tick(app, await app["admin"].tv_out(), (RUNTIME / "wayland-0").exists())
         await asyncio.sleep(3)
+
+
+async def tv_tick(app, t, socket_up, now=None):
+    hub = app["hub"]
+    now = time.monotonic() if now is None else now
+    if t is None:                                      # the admin service is restarting: keep things
+        return
+    changed = False
+    view = tv_view(t)
+    if view != hub.tv:
+        hub.tv, changed = view, True
+    show = bool(t.get("show"))
+    if show != hub.show:
+        hub.show, changed = show, True
+    if hub.busy():
+        hub.last_busy = now
+    asleep = show and view["quiet"] and now - hub.last_busy >= QUIET_IDLE
+    display = show and not asleep
+    if display != hub.display:
+        if not display and asleep:
+            log.info("quiet hours: the screen goes dark")
+            asyncio.create_task(app["cec"].standby_tv())
+        hub.display, changed = display, True
+    ready = display and socket_up
+    if ready != hub.ready:
+        hub.ready, changed = ready, True
+        if not ready:
+            await app["player"].stop()
+            await app["photos"].stop()
+    if changed:
+        hub.bump()
 
 
 if __name__ == "__main__":

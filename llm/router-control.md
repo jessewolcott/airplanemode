@@ -15,7 +15,7 @@ SSH or passwords.
 
 ## Two backends, one interface
 
-`main.py:131-137` picks `MockRouter()` when `ROUTER_BACKEND=mock`, else
+`main.py:135-141` picks `MockRouter()` when `ROUTER_BACKEND=mock`, else
 `OpenWrtRouter(ROUTER_URL, ROUTER_USER, ROUTER_PASSWORD, client, lan_ip, http_port, wan_iface)`.
 Both implement the same async methods:
 

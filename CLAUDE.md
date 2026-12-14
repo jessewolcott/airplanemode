@@ -9,7 +9,7 @@ their own repos (`../airplanemode-darklight`, `../airplanemode-drop`, `../airpla
 one-line installer is
 `../airplanemode-site`, live at https://airplanemode.xin (GitHub Pages, own domain; decisions
 0011, 0012, 0019).
-Start with `README.md`, then `docs/decisions/` (0001–0035). They explain *why* things are
+Start with `README.md`, then `docs/decisions/` (0001–0036). They explain *why* things are
 the way they are.
 
 ## Environment (Jesse's Windows machine)
@@ -92,7 +92,10 @@ VS Code tasks (`.vscode/tasks.json`) wrap all of the above.
   `/dev/dri` and nothing else (never privileged), and does what admin's `GET /api/tv-out` says;
   Chromium's policy allows only `http://proxy`, so `proxy` is one of Caddy's own host names.
 - The TV player (`kiosk/tvplayer.py`, decision 0032) answers `/api/tv/*` (Caddy routes it before
-  `/api/*`). Phones may only play Drop's files (`/drop/api/files/<id>`, fetched from `proxy`);
+  `/api/*`). Since decision 0036 Chromium only ever opens its `/api/tv/screen` (a shell page that
+  never reloads: TV Board or an app's `"tv"` page from `apps.json` in a frame, photos, music bar);
+  `run.sh` follows `/api/tv/display` and restarts the browser only for a new time zone while
+  nothing is on. Pages the shell frames must pass `PAGE_RE` (the box's own paths). Phones may only play Drop's files (`/drop/api/files/<id>`, fetched from `proxy`);
   Jellyfin keeps only its token (`kiosk-data`), never the password. Tests: `python
   kiosk/tests/test_tvplayer.py` (needs aiohttp; CI runs it).
 - Model apps (`uses_llm` in apps.json: darklight, guide, couch) carry `profiles: ["llm"]` and
@@ -270,6 +273,13 @@ Done and pushed (CI green):
   seven jobs (installed by `router-setup.sh`; `update.sh` warns when it's out of date). Checked
   by tests, in the dev stack (mock hotel sign-in with the VPN on) and against OpenWrt 24.10 in
   Docker as the restricted login (fw4 + `nft -c` accept the ruleset); untested on hardware.
+- More for the TV (decision 0036): the kiosk shows a shell page (`kiosk/screen.html`) with TV
+  Board or an app's board in a frame (apps.json `"tv"`; `PUT /api/tv-out/app`, anyone; the page
+  posts `airplanemode:tv-done` to go back), photos from Drop (`/api/tv/photos`), a music bar,
+  today's Trip kit plans on TV Board, quiet hours (admin card; dark after 10 idle min, woken by
+  anything sent to the TV) and the TV's remote over HDMI-CEC (`cec-ctl`; `update.sh` maps
+  `/dev/cec0` when present). Checked by tests and in the dev stack with the headless kiosk;
+  **HDMI-CEC untested anywhere real**. Apps: TV Board 0.2.0, Party Quiz 0.2.0, Drop 0.4.0.
 - Party Quiz (decision 0034, `../airplanemode-quiz`, `/quiz/`): quiz night for 2–10, phones as
   buzzers, `/quiz/screen` as the board (finds the newest game), Wayfarer's bank copied from its
   pinned image at build time, answers kept and timed on the server, `amrooms` 0.1.1, games in

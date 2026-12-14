@@ -1,10 +1,10 @@
 # Supervisor, captive-portal probing and the offline popup
 
-Decision 0009 (supervisor) and 0007 (captive portal). Code: `admin/main.py:232-689`.
+Decision 0009 (supervisor) and 0007 (captive portal). Code: `admin/main.py:236-693`.
 
 ## The loop
 
-`lifespan` starts `_supervise_forever()` unless `SUPERVISE_INTERVAL <= 0` (`main.py:147`).
+`lifespan` starts `_supervise_forever()` unless `SUPERVISE_INTERVAL <= 0` (`main.py:151`).
 It sleeps 3 s, then repeats forever: `await supervisor.tick()`, then
 `signin.check(last["linked"], last["uplink"])` under `router_lock` (the home VPN's sign-in
 window, decision 0033; see [vpn-devices-usage.md](vpn-devices-usage.md#sign-in-window-decision-0033)),
@@ -27,7 +27,7 @@ to `time.monotonic()`. The tests pass fake times (`tick(0)`, `tick(30)`, ...).
 | `counters` | Last byte counters per uplink (`ethernet`/`wifi`) |
 | `session` | Data used on the current primary uplink: `{name, rx, tx, since}` |
 
-## One tick (`_tick`, `main.py:325-354`)
+## One tick (`_tick`, `main.py:329-358`)
 
 ```
 eth  = router.ethernet_status()        # network.interface status wan
@@ -59,7 +59,7 @@ Notes:
 - Ethernet doesn't stop the Wi-Fi STA. Both can be up, and route metrics pick Ethernet.
   Auto-join only runs with **no** uplink, so with a cable in, the box doesn't go hunting.
 
-## Auto-join (`_autojoin`, `main.py:285-319`)
+## Auto-join (`_autojoin`, `main.py:289-323`)
 
 Returns a short action string (or `None`):
 
@@ -108,7 +108,7 @@ link drops), and later than that if joins are being tried. The test
 `test_offline_popup_waits_during_join` checks that: two failed joins of a wrong-key network,
 then the popup.
 
-## Captive-portal probe (`probe()`, `main.py:593-607`)
+## Captive-portal probe (`probe()`, `main.py:597-611`)
 
 - Mock: `router.internet()`, `login_url="/api/mock/portal"` if captive.
 - Real: `GET PROBE_URL` (default `http://connectivitycheck.gstatic.com/generate_204`),
@@ -122,7 +122,7 @@ then the popup.
 
 ## `/api/status`
 
-`main.py:660-689`. It recomputes when `?refresh=1`, empty, or older than 10 s:
+`main.py:664-693`. It recomputes when `?refresh=1`, empty, or older than 10 s:
 
 1. `supervisor.links()` (ethernet + upstream status). On a `RouterError` both are
    `{"connected": None}`.
@@ -175,7 +175,7 @@ checking `fw4 print` for `jump dstnat_lan`).
 
 The admin panel's `GET /api/admin/wifi` reports `offline_popup` (from `portal_mode()`).
 
-## Data-use counting (`count_usage`, `main.py:243-270`)
+## Data-use counting (`count_usage`, `main.py:247-274`)
 
 Runs at the end of each **linked** tick:
 1. `router.uplink_counters()` gives `{"ethernet": {rx, tx}, "wifi": {rx, tx}}` for the uplinks that are up.

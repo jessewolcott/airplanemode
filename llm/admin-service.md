@@ -1,41 +1,41 @@
 # Admin service (`admin/main.py`)
 
-A single FastAPI app (~1350 lines) plus two helper modules:
+A single FastAPI app (~1440 lines) plus two helper modules:
 - `admin/router.py`: router backends (OpenWrt over ubus, and a mock). See [router-control.md](router-control.md).
 - `admin/vpn.py`: WireGuard config parser. See [vpn-devices-usage.md](vpn-devices-usage.md).
 - `admin/static/index.html`: the admin panel. See [frontends.md](frontends.md).
 
-The module docstring (`main.py:1-57`) lists the endpoints.
+The module docstring (`main.py:1-59`) lists the endpoints.
 
 ## Layout of `main.py`
 
 | Lines | Part |
 |---|---|
-| 79-128 | Config from env vars (incl. `GEO_URL`, `GEO_EVERY`, `GEO_RETRY`, decision 0030; `DRM_DIR`, `TV_PAGE`, `BOX_TZ`, `TZ_RE`, `TZ_KEEP`, decision 0031); the known-networks list (`load_known`, `KNOWN`, `known_for`, decision 0029) |
-| 131-137 | `httpx.AsyncClient` + router backend selection |
-| 142 | `router_lock = asyncio.Lock()` |
-| 145-154 | `lifespan`: starts the supervisor task, flushes usage on shutdown. `FastAPI(docs_url=None, redoc_url=None, openapi_url=None)`, so there's no Swagger |
-| 157-159 | `RouterError` → HTTP 400 `{"detail": msg}` |
-| 162-229 | `Store`: `networks.json` |
-| 232-357 | `Supervisor` (see [supervisor.md](supervisor.md)) |
-| 360-407 | Lost & found: `Presence` (decision 0025) |
-| 410-467 | Where the box is: `parse_trace`, `Locator` (decision 0030; see [supervisor.md](supervisor.md#country-of-the-public-ip-locator)) |
-| 469-559 | Home VPN vs. hotel sign-in pages: `SigninWindow`, `signin` (decision 0033; see [vpn-devices-usage.md](vpn-devices-usage.md#sign-in-window-decision-0033)) |
-| 562-582 | `_supervise_forever`: supervisor tick, then `signin.check` (under `router_lock`), then presence, then locator |
-| 585-622 | Status cache, `probe()`, `vpn_summary()` |
-| 625-657 | The box's time zone from the phones: `phone_tz`, `note_tz`, `box_tz` (decision 0031) |
-| 660-689 | `GET /api/status` |
-| 692-743 | Sessions, login/logout, `require_admin`, `/api/admin/session` |
-| 746-806 | App menu: `profile_on`, `model_on`, `/api/apps`, `/api/admin/apps`, `PUT /api/admin/apps/{id}` |
-| 809-973 | Who's who: `/api/me` (decision 0021), `GET /api/home` (decision 0027); `GET /api/where` and `PUT /api/admin/where` (decision 0030) |
-| 976-1024 | TV on the HDMI port: `hdmi_status`, `box_address`, `GET /api/tv-out`, `PUT /api/admin/tv-out` (decision 0031) |
-| 1027-1029 | `person_for_mac` (who's who names in the device list) |
-| 1032-1171 | Wi-Fi: wifi overview, scan (known labels), known auto-join switch, upstream join/leave, autojoin, forget, hotspots |
-| 1174-1221 | Devices + pause + lost & found list |
-| 1224-1238 | Data use |
-| 1241-1293 | Home VPN |
-| 1296-1343 | Mock-only endpoints (`ROUTER_BACKEND=mock`) |
-| 1346 | `app.mount("/admin", StaticFiles(directory=static, html=True))` |
+| 83-132 | Config from env vars (incl. `GEO_URL`, `GEO_EVERY`, `GEO_RETRY`, decision 0030; `DRM_DIR`, `TV_PAGE`, `BOX_TZ`, `TZ_RE`, `TZ_KEEP`, decision 0031); the known-networks list (`load_known`, `KNOWN`, `known_for`, decision 0029) |
+| 135-141 | `httpx.AsyncClient` + router backend selection |
+| 146 | `router_lock = asyncio.Lock()` |
+| 149-158 | `lifespan`: starts the supervisor task, flushes usage on shutdown. `FastAPI(docs_url=None, redoc_url=None, openapi_url=None)`, so there's no Swagger |
+| 161-163 | `RouterError` → HTTP 400 `{"detail": msg}` |
+| 166-233 | `Store`: `networks.json` |
+| 236-361 | `Supervisor` (see [supervisor.md](supervisor.md)) |
+| 364-411 | Lost & found: `Presence` (decision 0025) |
+| 414-471 | Where the box is: `parse_trace`, `Locator` (decision 0030; see [supervisor.md](supervisor.md#country-of-the-public-ip-locator)) |
+| 473-563 | Home VPN vs. hotel sign-in pages: `SigninWindow`, `signin` (decision 0033; see [vpn-devices-usage.md](vpn-devices-usage.md#sign-in-window-decision-0033)) |
+| 566-586 | `_supervise_forever`: supervisor tick, then `signin.check` (under `router_lock`), then presence, then locator |
+| 589-626 | Status cache, `probe()`, `vpn_summary()` |
+| 629-661 | The box's time zone from the phones: `phone_tz`, `note_tz`, `box_tz` (decision 0031) |
+| 664-693 | `GET /api/status` |
+| 696-747 | Sessions, login/logout, `require_admin`, `/api/admin/session` |
+| 750-810 | App menu: `profile_on`, `model_on`, `/api/apps`, `/api/admin/apps`, `PUT /api/admin/apps/{id}` |
+| 813-977 | Who's who: `/api/me` (decision 0021), `GET /api/home` (decision 0027); `GET /api/where` and `PUT /api/admin/where` (decision 0030) |
+| 980-1118 | TV on the HDMI port: `hdmi_status`, `box_address`, `GET /api/tv-out`, `PUT /api/admin/tv-out` (decision 0031); apps on the TV and quiet hours: `TV_APP_MAX`, `TV_PAGE_RE`, `HHMM_RE`, `QUIET_DEFAULT`, `tv_apps`, `tv_app_now`, `quiet_now`, `PUT /api/tv-out/app` (decision 0036) |
+| 1121-1123 | `person_for_mac` (who's who names in the device list) |
+| 1126-1265 | Wi-Fi: wifi overview, scan (known labels), known auto-join switch, upstream join/leave, autojoin, forget, hotspots |
+| 1268-1315 | Devices + pause + lost & found list |
+| 1318-1332 | Data use |
+| 1335-1387 | Home VPN |
+| 1390-1437 | Mock-only endpoints (`ROUTER_BACKEND=mock`) |
+| 1440 | `app.mount("/admin", StaticFiles(directory=static, html=True))` |
 
 ## Configuration (env vars read by `main.py`)
 
@@ -76,7 +76,7 @@ The supervisor and HTTP handlers share **one** ubus session (`OpenWrtRouter.sid`
 `uci apply` applies *everything staged in that session*, so two interleaved changes could
 apply each other half-done. Every handler that changes the router does
 `async with router_lock:`, and `Supervisor.tick()` holds it for the whole tick
-(`main.py:321-323`). `signin.check()` takes it right after the tick, and
+(`main.py:325-327`). `signin.check()` takes it right after the tick, and
 `signin.online_now()` (started by `/api/status`) takes it too. Handlers that only touch the local `Store` (autojoin, forget, app
 switches, usage reset) don't take it. Read-only handlers (wifi overview, scan, devices
 list, vpn summary, status) don't take it either. `test_router_changes_are_serialized` checks
@@ -87,7 +87,7 @@ its tick.
 
 ## Store (`networks.json`)
 
-`Store(DATA_DIR / "networks.json")` (`main.py:163-229`). It's loaded at import time. A missing
+`Store(DATA_DIR / "networks.json")` (`main.py:167-233`). It's loaded at import time. A missing
 file is fine, and a corrupt file logs a warning and starts with defaults. `save()` writes
 `networks.tmp` with `indent=1`, `chmod 600`, then atomically replaces the real file. OS errors
 are logged, never raised.
@@ -107,6 +107,8 @@ are logged, never raised.
   "where": {"country": "PT", "at": 1763700000.0},  // public IP's country + when (decision 0030)
   "where_off": false,      // the admin turned the country lookup off
   "tv_out_off": false,     // the admin switched TV Board on the HDMI port off (decision 0031)
+  "tv_quiet": {"on": false, "from": "23:00", "to": "07:00"},  // quiet hours, box's time zone (decision 0036)
+  "tv_app": {"id": "quiz", "since": 1763700000.0, "by": {"name": "Ana", "avatar": "🦊"}},  // app on the TV (0036)
   "vpn_signin_off": false, // the admin turned the home VPN's sign-in window off (decision 0033)
   "tz": {"zone": "Asia/Tokyo", "at": 1763700000.0}  // last time zone the phones agreed on (decision 0031)
 }
@@ -122,14 +124,14 @@ are logged, never raised.
 
 ## Authentication
 
-- Sessions are an in-memory dict `token → expiry` (`_sessions`, `main.py:694`). A token is
+- Sessions are an in-memory dict `token → expiry` (`_sessions`, `main.py:698`). A token is
   `secrets.token_urlsafe(32)` and lasts 12 h.
 - `POST /api/admin/login {password}`: 503 if `ADMIN_PASSWORD` is unset. It compares with
   `hmac.compare_digest` inside `_login_lock`, so only one check runs at a time, and a wrong
   password sleeps 1.5 s while holding the lock. Guessing can't be parallelised that way. Expired
   sessions are pruned. The response sets cookie `am_admin` with `HttpOnly`, `SameSite=Strict`,
   `Max-Age=43200`, `Path=/`. A wrong password gives 401 "Wrong password.".
-- `require_admin(request)` (`main.py:720`) is a dependency on every admin route:
+- `require_admin(request)` (`main.py:724`) is a dependency on every admin route:
   - a missing or expired cookie gives **401** "Please sign in." (and drops the token);
   - a non-GET request without the header `X-AirplaneMode: 1` gives **403** "Missing request header."
     That's the CSRF defence: cross-site form posts can't set custom headers.
@@ -154,7 +156,8 @@ Pydantic body errors are 422 (the panel shows "Check the fields and try again.")
 | `GET /api/home` | none | Who's home for TV Board (decision 0027): `{tracking, people: [{name, avatar}]}`, people linked by `mac:` to a device that `Presence` saw here on the last sample, with `on_tv` not false, deduped, sorted by name. `tracking: false` (and no people) until a station sample worked. Never times or MACs |
 | `DELETE /api/me` | header `X-AirplaneMode: 1` | Forgets the person and every link to them |
 | `GET /api/where` | none | Decision 0030: `{enabled, country, age_s, vpn}` from `store.data["where"]` (country `null` when off or never looked up; `age_s` = seconds since the lookup) and `locator.vpn` (a full-tunnel home VPN was on at the last check). First aid weighs it against the phone's time zone |
-| `GET /api/tv-out` | none | Decision 0031, polled by the kiosk: `{available, connected, outputs, enabled, board, kiosk, page, tz, show}`. `available` = sysfs has an HDMI connector; `connected`/`outputs` = which say `connected`; `enabled` = not `tv_out_off`; `board` = TV Board installed and not hidden; `kiosk` = `profile_on("hdmi")`; `page` = `/tv/screen?addr=<box_address()>` (`LAN_IP`, plus `:HTTP_PORT` unless 80); `tz` = `box_tz()`; `show` = connected and enabled and board |
+| `GET /api/tv-out` | none | Decision 0031, polled by the kiosk's TV player: `{available, connected, outputs, enabled, board, kiosk, page, tz, show, app, apps, quiet}`. `available` = sysfs has an HDMI connector; `connected`/`outputs` = which say `connected`; `enabled` = not `tv_out_off`; `board` = TV Board installed and not hidden; `kiosk` = `profile_on("hdmi")`; `page` = `/tv/screen?addr=<box_address()>` (`LAN_IP`, plus `:HTTP_PORT` unless 80); `tz` = `box_tz()`; `show` = connected and enabled and board. Decision 0036: `app` = `tv_app_now()`: `null` or `{id, name, page (+ ?addr=), by: {name, avatar} \| null, since}` (dropped from the store after `TV_APP_MAX` = 4 h or once the app is hidden/gone); `apps` = `tv_apps()`: `[{id, name, page}]`, installed, not hidden, with a `"tv"` field matching `TV_PAGE_RE`, no `..`, `path` like `/<id>/`; `quiet` = `{on, from, to, now}` (`QUIET_DEFAULT` merged with `tv_quiet`; `now` = `quiet_now()`: `[from, to)` in `box_tz()`, over midnight works, a bad zone falls back to UTC) |
+| `PUT /api/tv-out/app` | `{app: "<id>" \| null}`, header `X-AirplaneMode: 1` | Decision 0036, anyone on the hotspot (`_require_header`, 403 without). `null` drops `tv_app` (back to TV Board). Otherwise 404 if not in `tv_apps()`, 409 unless `show` and `kiosk`; stores `{id, since, by}` (`by` from who's who, `null` for an unnamed person). Returns what `GET /api/tv-out` would. No router change, no lock |
 
 ### Who's who (`main.py`, section after the app menu)
 
@@ -176,7 +179,7 @@ Pydantic body errors are 422 (the panel shows "Check the fields and try again.")
 | `GET /api/admin/apps` | none | `{"apps": [{...entry, "enabled": bool}]}` |
 | `PUT /api/admin/apps/{app_id}` | `{enabled: bool}` | 404 if the id isn't in `apps.json`. Adds/removes the id in `store.data["hidden_apps"]` and saves. No router involvement, no lock. |
 | `PUT /api/admin/where` | `{enabled: bool}` | Decision 0030: sets `where_off = not enabled`; off also drops `store.data["where"]`. Resets `locator.next_at` (on = look at the next tick), saves, returns what `GET /api/where` would |
-| `PUT /api/admin/tv-out` | `{enabled: bool}` | Decision 0031: sets `tv_out_off = not enabled`, saves, returns what `GET /api/tv-out` would |
+| `PUT /api/admin/tv-out` | `{enabled?: bool, quiet?: {on, from, to}}` | Decision 0031: `enabled` sets `tv_out_off = not enabled`. Decision 0036: `quiet` (pydantic `Quiet`, `from` aliased to `start`) needs both times to match `HHMM_RE` (`HH:MM`, 400 "Times are HH:MM, like 23:00." otherwise), saved as `tv_quiet`. Either field may be left out. Saves, returns what `GET /api/tv-out` would |
 
 ### Admin: Wi-Fi
 
@@ -211,7 +214,7 @@ Pydantic body errors are 422 (the panel shows "Check the fields and try again.")
 | `PUT /api/admin/vpn/signin` | `{enabled: bool}` | Decision 0033: sets `vpn_signin_off = not enabled` and saves. Off also closes an open window (under the lock). Busts the cache, returns `{ok, enabled}` |
 | `DELETE /api/admin/vpn` | none | Under the lock: `remove_vpn()` |
 
-### Mock-only (`ROUTER_BACKEND=mock`, `main.py:1297-1343`), no auth
+### Mock-only (`ROUTER_BACKEND=mock`, `main.py:1391-1437`), no auth
 
 | Method + path | Does |
 |---|---|
@@ -243,4 +246,5 @@ Tick exceptions are logged and swallowed (`_supervise_forever`). See them with
 - `box_tz()`: the zone with the most phones in the last `TZ_KEEP` (6 h), ties to the most recent;
   with none, the last answer (`store.data["tz"]`), then `BOX_TZ`, then `UTC`. When the answer
   changes, `note_tz` logs it and saves it at once (rare).
-- Only the kiosk uses it (via `GET /api/tv-out`'s `tz`); phones' pages use their own zone.
+- Only the kiosk uses it (via `GET /api/tv-out`'s `tz`; the TV's clock and quiet hours, decision 0036);
+  phones' pages use their own zone.

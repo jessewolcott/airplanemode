@@ -31,13 +31,13 @@ Defined in `compose.yaml`. Only `proxy` publishes a port.
 | `drop` | `...-drop:0.3.0` | 8000 | `drop-data` | File/notes sharing. Asks admin for session checks |
 | `cinema` | `...-cinema:0.3.0` | 8000 | `cinema-data` (posters) | Plays Drop's media, TV series since 0.1.1, watch parties since 0.2.0, On the TV + remote since 0.3.0 (`../api/tv/*`, decision 0032) (`DROP_URL=http://drop:8000`, `ADMIN_URL`) |
 | `quickshot` | `...-quickshot:0.1.3` | 8000 | `quickshot-data` | Swipe feed over Drop's QuickShot folder. Admin deletes comments |
-| `tv` | `...-tv:0.1.1` | 8000 | `tv-data` (board.json) | TV Board: who's home (`/api/home`), notes, reservations, Drop `TV` folder slideshow at `/tv/screen` |
+| `tv` | `...-tv:0.1.1` | 8000 | `tv-data` (board.json) | TV Board: who's home (`/api/home`), notes, reservations, Drop `TV` folder slideshow at `/tv/screen`. Gets `TRIP_URL=http://trip:8000` for today's plans (TV Board 0.2.0, decision 0036) |
 | `firstaid` | `...-firstaid:0.1.1` | 8000 | `firstaid-data` (~175 MB WikiMed) | First aid: hand-checked emergency numbers/embassies/phrases, WikiMed; asks admin `/api/where` (decision 0030) |
 | `doom` | `...-doom:0.1.1` | 8000 (busybox httpd) | (none) | Static files: PrBoom+ in WebAssembly runs in the browser. Reads Drop WADs from the browser |
 | `guide` | `...-guide:0.1.4` | 8000 | `guide-data` (~260 MB Wikivoyage) | Offline travel guide (uses LLM) |
 | `gatechange` | `...-gatechange:0.2.0` | 8000 | (none) | Colour/number card game: rooms + long-poll + bots, in memory, on the Rooms SDK |
 | `passport` | `...-passport:0.2.0` | 8000 | (none) | Deck-builder card game, on the Rooms SDK like gatechange |
-| `kiosk` | built from `./kiosk` (tag `airplanemode-kiosk:local`) | 8000 (`tvplayer.py`) | `kiosk-data` → `/data` (Jellyfin token), `/dev/snd` bind; `tmpfs` `/tmp` + `/run` | **Only with profile `hdmi`** (R6S). cage + Chromium showing TV Board on the HDMI port (polls admin `/api/tv-out`, decision 0031), and the TV player: films in mpv, `/api/tv/*`, Jellyfin cast target (decision 0032). `devices: /dev/dri`, not privileged |
+| `kiosk` | built from `./kiosk` (tag `airplanemode-kiosk:local`) | 8000 (`tvplayer.py`) | `kiosk-data` → `/data` (Jellyfin token), `/dev/snd` bind; `tmpfs` `/tmp` + `/run` | **Only with profile `hdmi`** (R6S). cage + Chromium on the HDMI port (decision 0031), showing the TV player's shell page `/api/tv/screen` (TV Board or an app's TV page in a frame, photos, music bar; decision 0036), and the TV player: follows admin `/api/tv-out`, films in mpv, `/api/tv/*`, Jellyfin cast target (decision 0032), quiet hours and HDMI-CEC (0036). `devices: /dev/dri` + `${KIOSK_CEC:-/dev/null}:/dev/cec0`, not privileged |
 | `wayfarer` | `...-wayfarer:0.2.2` | 8000 | `wayfarer-data` (scores.json) | Trivia; question bank pre-built from the guide's ZIM and baked into the image |
 | `couch` | `...-couch:0.2.4` | 8000 | (none) | Therapist simulator (uses LLM, streams SSE); stores nothing |
 | `quiz` | `...-quiz:0.1.0` | 8000 | (none) | Party Quiz: rooms in memory on the Rooms SDK, the board at `/quiz/screen` (decision 0034) |
@@ -96,12 +96,12 @@ matters, and Caddy sorts `redir` before `handle`:
    Then `handle /api/*` and
    `handle /admin/*` → `reverse_proxy admin:8000` **without** stripping, so FastAPI sees
    `/api/...` and `/admin/...`. FastAPI serves `/admin/` from `admin/static/` via
-   `StaticFiles(html=True)` (`main.py:1346`).
+   `StaticFiles(html=True)` (`main.py:1440`).
 4. **Fallback** `handle { root * /srv/portal; file_server }`: the landing page
    (`index.html`), `apps.json`, `icon.svg`, `apple-touch-icon.png`.
 
 Caddy's `reverse_proxy` sets `X-Forwarded-For` from the real peer. The admin service's
-`client_ip()` (`main.py:1179`) takes the **last** entry, which is the one Caddy appended. It's used for
+`client_ip()` (`main.py:1273`) takes the **last** entry, which is the one Caddy appended. It's used for
 the "this device" marker on the devices list.
 
 After editing the `Caddyfile` in dev, restart the proxy

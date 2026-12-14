@@ -1,8 +1,10 @@
 #!/bin/sh
-# HDMI kiosk supervisor (decision 0031). Every few seconds it asks the admin service whether a
-# TV is plugged into the box's HDMI port and should show TV Board (GET /api/tv-out: "show"),
-# then starts or stops cage + Chromium to match. "tz" is the time zone the phones on the hotspot
-# report (TV Board's clock); Chromium restarts when it changes.
+# HDMI kiosk supervisor (decisions 0031, 0036). Every few seconds it asks the TV player
+# (tvplayer.py, which follows the admin service's GET /api/tv-out) whether the screen should be
+# on: a TV is plugged in, TV Board is on, and it isn't asleep in the admin's quiet hours. Then it
+# starts or stops cage + Chromium to match. Chromium shows the TV player's page /api/tv/screen,
+# which switches between TV Board, an app's TV page and photos by itself, so the browser only
+# restarts for a new time zone (TV Board's clock), and never while something is on the TV.
 #
 # Runs as root only to start seatd (which hands the display device to cage) and to match the
 # display and sound devices' groups; cage, Chromium and the TV player (tvplayer.py: films from
@@ -13,6 +15,8 @@
 set -u
 ADMIN_URL=${ADMIN_URL:-http://admin:8000}
 BOX_URL=${BOX_URL:-http://proxy}        # Chromium's policy only allows this host
+PLAYER_URL=http://127.0.0.1:${TVPLAYER_PORT:-8000}
+PAGE=/api/tv/screen
 POLL=${KIOSK_POLL:-5}
 BACKEND=${KIOSK_BACKEND:-drm}
 RUNTIME=/run/kiosk
@@ -28,33 +32,29 @@ mkdir -p /data && chown kiosk /data && chmod 700 /data
 if [ "$BACKEND" = drm ]; then
     # Chromium's GPU process opens the render node itself: give "kiosk" its group, whatever
     # number the host uses for it.
-    for dev in /dev/dri/renderD* /dev/dri/card* /dev/snd/*; do
+    for dev in /dev/dri/renderD* /dev/dri/card* /dev/snd/* /dev/cec*; do
         [ -e "$dev" ] || continue
         gid=$(stat -c %g "$dev")
+        [ "$gid" = 0 ] && continue          # never root's group (/dev/null stands in for a missing /dev/cec0)
         grp=$(awk -F: -v g="$gid" '$3 == g { print $1 }' /etc/group)
-        [ -n "$grp" ] || { grp="dri$gid"; addgroup -g "$gid" "$grp" 2>/dev/null; }
+        [ -n "$grp" ] || { grp="dev$gid"; addgroup -g "$gid" "$grp" 2>/dev/null; }
         addgroup kiosk "$grp" 2>/dev/null
     done
     seatd -u kiosk -l error &
     sleep 1
 fi
 
-# Prints "<page> <time zone>" when the TV should show something. Exit 1 = show nothing,
-# 2 = the admin service didn't answer.
+# Prints "<time zone> <busy>" when the screen should be on. Exit 1 = screen off, 2 = the TV
+# player didn't answer (starting or restarting).
 wanted() {
-    j=$(wget -qO- -T 3 "$ADMIN_URL/api/tv-out" 2>/dev/null) || return 2
-    case "$j" in *'"show":true'*) ;; *) return 1 ;; esac
-    page=$(printf '%s' "$j" | sed -n 's/.*"page":"\([^"]*\)".*/\1/p')
-    tz=$(printf '%s' "$j" | sed -n 's/.*"tz":"\([^"]*\)".*/\1/p')
+    j=$(wget -qO- -T 3 "$PLAYER_URL/api/tv/display" 2>/dev/null) || return 2
+    case "$j" in *'"on": true'*) ;; *) return 1 ;; esac
+    tz=$(printf '%s' "$j" | sed -n 's/.*"tz": "\([^"]*\)".*/\1/p')
     case "$tz" in
         [A-Za-z]*) case "$tz" in *[!A-Za-z0-9/_+-]*) tz=UTC ;; esac ;;
         *) tz=UTC ;;
     esac
-    case "$page" in
-        /*[!A-Za-z0-9/_.:?=-]*) return 1 ;;
-        /*) echo "$page $tz" ;;
-        *) return 1 ;;
-    esac
+    case "$j" in *'"busy": true'*) echo "$tz busy" ;; *) echo "$tz idle" ;; esac
 }
 
 # start <page> <time zone>
@@ -82,6 +82,7 @@ stop() {
     kill -9 "$pid" 2>/dev/null
     wait "$pid" 2>/dev/null
     pid=""
+    rm -f "$RUNTIME"/wayland-0 "$RUNTIME"/wayland-0.lock     # the TV player reads it as "the screen is up"
 }
 
 player=""
@@ -100,18 +101,22 @@ start_player() {
 trap 'stop; [ -n "$player" ] && kill "$player" 2>/dev/null; exit 0' INT TERM
 start_player
 
-shown=""
+shown=""                # the time zone the browser runs in; empty = screen off
 while :; do
     want=$(wanted)
     rc=$?
+    tz=${want% *}
     if [ "$rc" = 2 ]; then
-        :                                   # admin restarting: keep whatever is on screen
-    elif [ -n "$want" ] && [ "$want" != "$shown" ]; then
+        :                                   # the TV player is (re)starting: keep whatever is on screen
+    elif [ "$rc" = 0 ] && [ -z "$shown" ]; then
+        start "$PAGE" "$tz"
+        shown=$tz
+    elif [ "$rc" = 0 ] && [ "$tz" != "$shown" ] && [ "${want#* }" = idle ]; then
+        log "new time zone $tz"             # TV Board's clock: only while nothing is on the TV
         stop
-        # shellcheck disable=SC2086  # "<page> <tz>": two words
-        start $want
-        shown=$want
-    elif [ -z "$want" ] && [ -n "$shown" ]; then
+        start "$PAGE" "$tz"
+        shown=$tz
+    elif [ "$rc" = 1 ] && [ -n "$shown" ]; then
         stop
         shown=""
     fi
@@ -119,6 +124,7 @@ while :; do
     if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
         wait "$pid" 2>/dev/null
         pid=""
+        rm -f "$RUNTIME"/wayland-0 "$RUNTIME"/wayland-0.lock
         if [ $(($(date +%s) - started)) -lt 60 ]; then fails=$((fails + 1)); else fails=0; fi
         log "the browser stopped (crash $fails in a row)"
         [ "$fails" -ge 5 ] && { log "waiting a minute before trying again"; sleep 60; }

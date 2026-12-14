@@ -30,13 +30,16 @@ Key points:
 - `kiosk` (decision 0031) has `profiles: ["hdmi"]` (only the R6S profile turns it on), `build: ./kiosk`
   (Alpine + cage + Chromium + seatd, ~880 MB on arm64), `devices: [/dev/dri:/dev/dri]` (compose refuses
   to start anything if that's missing, hence the update.sh check), `tmpfs: [/tmp, /run]`,
-  `shm_size: 256m`, `ADMIN_URL`, `KIOSK_AUDIO_DEVICE`, volumes `/dev/snd:/dev/snd` (a bind, so a box
+  `shm_size: 256m`, `ADMIN_URL`, `KIOSK_AUDIO_DEVICE`, a second device `${KIOSK_CEC:-/dev/null}:/dev/cec0`
+  (the TV's remote over HDMI-CEC, decision 0036; `/dev/null` = off), volumes `/dev/snd:/dev/snd` (a bind, so a box
   without sound still starts) + `kiosk-data:/data`, `device_cgroup_rules: ["c 116:* rmw"]` (ALSA).
   `kiosk/run.sh` (root) starts seatd and the TV player (`tvplayer.py`, decision 0032; restarted if
-  it dies), and polls `GET /api/tv-out` every `KIOSK_POLL` (5) s; cage, Chromium, the player and
+  it dies), and polls the player's `GET /api/tv/display` every `KIOSK_POLL` (5) s (the player follows
+  admin's `GET /api/tv-out`; decision 0036); cage, Chromium, the player and
   mpv run as user `kiosk` (uid 10002). See [tv-player.md](tv-player.md).
   `KIOSK_BACKEND=headless` = no display hardware, cage draws into memory (dev/tests; see testing.md).
 - `admin` also gets `BOX_TZ: ${TZ:-}`: the TV's time zone until a phone reports one (decision 0031).
+- `tv` gets `TRIP_URL: http://trip:8000` (today's plans from Trip kit, decision 0036).
 - All services: `restart: unless-stopped`, `mem_limit: ${<NAME>_MEM:-default}`.
 
 ### `compose.dev.yaml` (laptop override)
@@ -150,6 +153,8 @@ nginx, check where `/ubus` lives.
    once as root (until then some admin panel changes fail). Decision 0033.
    If `.env`'s `COMPOSE_PROFILES` has `hdmi` but the box has no `/dev/dri`, it warns and exports
    `COMPOSE_PROFILES` without `hdmi` for this run (decision 0031).
+   If the box has a `/dev/cec0` character device and `.env` doesn't set `KIOSK_CEC`, it exports
+   `KIOSK_CEC=/dev/cec0` so compose hands it to the kiosk (the TV's remote, decision 0036).
 5. `docker compose pull --ignore-buildable`, then `docker compose up -d --build --remove-orphans`.
 6. If the `llm` service is enabled, it polls `http://llm:8080/health` from inside the admin container
    (Python urllib) every 5 s, for up to 10 min (exit 1 on timeout).

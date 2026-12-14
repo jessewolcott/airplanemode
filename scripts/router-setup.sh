@@ -2,10 +2,12 @@
 # Run ONCE on the router, as root. Safe to run again (it also rotates the admin service's
 # router password). It prepares the router for AirplaneMode:
 #
-#  1. A dedicated router login, "airplanemode", for the admin service. It can only read and
-#     change Wi-Fi-related settings (wireless, network, firewall, dhcp), read Wi-Fi status,
-#     and apply changes. No shell commands, files, system settings or passwords. Its random
-#     password goes into .env, so the router's root password is never stored.
+#  1. A dedicated router login, "airplanemode", for the admin service. It can read the
+#     Wi-Fi-related settings (wireless, network, firewall, dhcp) and Wi-Fi status, change
+#     wireless and dhcp, and change network/firewall only through a small helper with fixed
+#     jobs (rpcd plugin "airplanemode": uplink, offline popup, home VPN, device pause, sign-in
+#     window; decision 0033). No shell commands, files, system settings or passwords. Its
+#     random password goes into .env, so the router's root password is never stored.
 #  2. DNS settings for hotel sign-in pages: DNS rebind protection off (sign-in pages often
 #     live at private addresses, which rebind protection blocks), and the name
 #     "airplane.mode" pointing at this box.
@@ -26,6 +28,8 @@ cd "$(dirname "$0")/.."
 USER_NAME=airplanemode
 ACL_SRC=router/rpcd-acl-airplanemode.json
 ACL_DST=/usr/share/rpcd/acl.d/airplanemode.json
+HELPER_SRC=router/rpcd-airplanemode.sh
+HELPER_DST=/usr/libexec/rpcd/airplanemode
 
 [ "$(id -u)" = 0 ] || { echo "Run this on the router as root." >&2; exit 1; }
 command -v uci >/dev/null || { echo "This doesn't look like OpenWrt (no uci)." >&2; exit 1; }
@@ -39,6 +43,12 @@ HTTP_PORT=$(envval HTTP_PORT); HTTP_PORT=${HTTP_PORT:-8080}
 # ---- 1. restricted login for the admin service ----
 cp "$ACL_SRC" "$ACL_DST"
 chmod 644 "$ACL_DST"
+echo "$LAN_IP" | grep -Eq '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' || { echo "LAN_IP in .env isn't an IPv4 address: $LAN_IP" >&2; exit 1; }
+echo "$HTTP_PORT" | grep -Eq '^[0-9]{1,5}$' || { echo "HTTP_PORT in .env isn't a port: $HTTP_PORT" >&2; exit 1; }
+mkdir -p "$(dirname "$HELPER_DST")"
+sed -e "s/@LAN_IP@/$LAN_IP/" -e "s/@HTTP_PORT@/$HTTP_PORT/" "$HELPER_SRC" > "$HELPER_DST.new"
+chmod 755 "$HELPER_DST.new"
+mv "$HELPER_DST.new" "$HELPER_DST"
 
 pw=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24)
 hash=$(uhttpd -m "$pw")

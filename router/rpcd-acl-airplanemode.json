@@ -1,6 +1,6 @@
 {
 	"airplanemode": {
-		"description": "AirplaneMode admin service: Wi-Fi, VPN and device settings only (installed by scripts/router-setup.sh)",
+		"description": "AirplaneMode admin service: Wi-Fi settings; network/firewall only through the airplanemode helper (installed by scripts/router-setup.sh)",
 		"read": {
 			"ubus": {
 				"uci": [ "get", "changes" ],
@@ -14,9 +14,10 @@
 		},
 		"write": {
 			"ubus": {
-				"uci": [ "set", "add", "delete", "apply", "revert" ]
+				"uci": [ "set", "add", "delete", "apply", "revert" ],
+				"airplanemode": [ "uplink", "portal", "vpn_set", "vpn_enabled", "vpn_remove", "pause", "signin" ]
 			},
-			"uci": [ "wireless", "network", "firewall", "dhcp" ]
+			"uci": [ "wireless", "dhcp" ]
 		}
 	}
 }

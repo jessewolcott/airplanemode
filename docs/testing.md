@@ -45,6 +45,9 @@ config wifi-iface 'default_radio1'
 	option encryption 'sae-mixed'
 	option key 'password'
 EOF
+# network/firewall changes go through the router helper (decision 0033), even as root:
+sed -e s/@LAN_IP@/192.168.2.1/ -e s/@HTTP_PORT@/8080/ router/rpcd-airplanemode.sh | docker exec -i owrt-test \
+  sh -c 'mkdir -p /usr/libexec/rpcd && cat > /usr/libexec/rpcd/airplanemode && chmod 755 /usr/libexec/rpcd/airplanemode && /etc/init.d/rpcd restart'
 docker compose build admin
 docker run --rm --network airplanemode -v "$PWD/admin:/app:ro" \
   -e ROUTER_URL=http://owrt-test/ubus -e ROUTER_PASSWORD=testpw \
@@ -60,8 +63,9 @@ a fresh router, so start from a new container (`docker rm -f owrt-test`, then re
 docker exec owrt-test mkdir -p /opt/airplanemode/scripts /opt/airplanemode/router
 docker cp scripts/router-setup.sh owrt-test:/opt/airplanemode/scripts/
 docker cp router/rpcd-acl-airplanemode.json owrt-test:/opt/airplanemode/router/
+docker cp router/rpcd-airplanemode.sh owrt-test:/opt/airplanemode/router/
 docker cp hardware/nanopi-r6s.env owrt-test:/opt/airplanemode/.env
-docker exec owrt-test sh /opt/airplanemode/scripts/router-setup.sh
+docker exec owrt-test sh -c 'SKIP_WIREGUARD=1 sh /opt/airplanemode/scripts/router-setup.sh'
 PW=$(docker exec owrt-test sh -c 'grep ^ROUTER_PASSWORD= /opt/airplanemode/.env | cut -d= -f2')
 docker run --rm --network airplanemode -v "$PWD/admin:/app:ro" \
   -e ROUTER_URL=http://owrt-test/ubus -e ROUTER_USER=airplanemode -e "ROUTER_PASSWORD=$PW" \
@@ -75,8 +79,14 @@ plus firewall zone, leaving, saving/adding/deleting hotspots, the lockout guard,
 being committed. Since decision 0010 it also covers the WireGuard interface, peer, zone and
 forwarding, device pause rules, and the three extra read calls (DHCP leases, WireGuard status,
 device counters), and checks 11 out-of-scope calls are refused. Since decision 0025 (run
-2026-11-24) it also reads the hotspots' station lists (`iwinfo assoclist`). In an unprivileged container netifd itself hangs, so live link status and
-Wi-Fi reloads can't be checked there.
+2026-11-24) it also reads the hotspots' station lists (`iwinfo assoclist`). Since decision
+0033 (run 2026-12-13, restricted login) every network/firewall change goes through the router
+helper; it also checks the sign-in window (tunnel paused, web-only rules after the pause
+rules, closing), that the helper refuses bad MACs, keys, addresses and hosts, and 15
+out-of-scope calls including direct `uci` writes to `network` and `firewall`. `fw4 print` plus
+`nft -c` accepted the ruleset with the VPN zone, a pause rule, the popup and an open window.
+In an unprivileged container netifd itself hangs, so live link status and Wi-Fi reloads can't
+be checked there.
 
 ## On the device: checklist
 
@@ -128,8 +138,15 @@ Things only real hardware can prove. Tick them off here as they're verified.
       and turning the VPN off goes back to the hotel's IP. With the tunnel's far end
       unreachable, nothing leaks (traffic stops). Check DNS (does dnsmasq still ask the
       hotel's resolver?) and whether the box's own Docker traffic goes through the tunnel.
-- [ ] **VPN behind a sign-in page:** the landing page says *Waiting for the home VPN*;
-      VPN off → sign in → VPN on works.
+- [ ] **VPN behind a sign-in page** (decision 0033): with the VPN on, join a hotel network
+      with a sign-in page. Within about a minute the landing page shows *Sign-in needed* with
+      "the home VPN is paused"; the hotel's page opens; ping or a non-web app from a phone
+      gets nothing meanwhile. After signing in, the VPN is back within seconds (admin panel:
+      handshake; IP-lookup site: home IP). Note how long netifd takes to bring `amvpn` down and up.
+      With *Pause it for hotel sign-in pages* off, nothing goes out until the VPN is turned off.
+- [ ] **Router helper:** `ubus -v list airplanemode` shows its seven methods after
+      `router-setup.sh` (on FriendlyWrt and on GL.iNet's firmware); joining a network,
+      pausing a device and the offline popup all still work.
 - [ ] **Devices:** the admin panel lists phones on the hotspot with names, and marks
       *this device*. Pausing one stops its internet but `http://airplane.mode:8080` still
       works on it; resuming brings it back. Also with the VPN on.

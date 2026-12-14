@@ -27,6 +27,21 @@ fi
 
 git pull --ff-only || echo "warning: could not update the repo, using the local copy" >&2
 
+# The router login's access list and helper (decision 0033) only change when router-setup.sh
+# runs. If this update brought new ones, say so.
+same_helper() {  # the installed helper, minus the two lines router-setup.sh fills in
+  [ -x /usr/libexec/rpcd/airplanemode ] || return 1
+  grep -vE '^(LAN_IP|HTTP_PORT)=' /usr/libexec/rpcd/airplanemode > /tmp/.am-helper.$$
+  grep -vE '^(LAN_IP|HTTP_PORT)=' router/rpcd-airplanemode.sh | cmp -s - /tmp/.am-helper.$$
+  r=$?; rm -f /tmp/.am-helper.$$; return $r
+}
+if [ -f /usr/share/rpcd/acl.d/airplanemode.json ] && grep -qE '^ROUTER_USER=airplanemode$' .env; then
+  if ! cmp -s router/rpcd-acl-airplanemode.json /usr/share/rpcd/acl.d/airplanemode.json || ! same_helper; then
+    echo "warning: this update changes what the admin service may do on the router. Run once, as root:" >&2
+    echo "         sh scripts/router-setup.sh   (until then some admin panel changes will fail)" >&2
+  fi
+fi
+
 # The HDMI kiosk (decision 0031) needs the display driver's devices; without them compose
 # would refuse to start anything. Skip it for this run with a warning instead.
 profiles=$(sed -n 's/^COMPOSE_PROFILES=//p' .env | tail -n 1)

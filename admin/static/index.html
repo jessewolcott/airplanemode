@@ -159,6 +159,7 @@
       <div class="state"><span class="dot" id="vpnDot"></span><span id="vpnText">Checking…</span></div>
       <div class="row hidden" id="vpnControls" style="margin-top:0">
         <label class="toggle"><input type="checkbox" id="vpnToggle"> Use the VPN</label>
+        <label class="toggle" title="Only for a VPN that carries everything"><input type="checkbox" id="vpnSignin"> Pause it for hotel sign-in pages</label>
         <button class="btn danger" id="vpnRemove" type="button">Remove</button>
       </div>
       <p class="warn" id="vpnHint"></p>
@@ -470,15 +471,26 @@ async function loadVpn() {
     $("#vpnToggle").checked = v.enabled;
     const to = `<b>${esc(v.endpoint)}</b>`;
     const traffic = v.rx != null && v.up ? ` <span class="note">· ↓ ${fmtBytes(v.rx)} ↑ ${fmtBytes(v.tx)}</span>` : "";
+    $("#vpnSignin").checked = v.signin_window;
+    $("#vpnSignin").closest("label").classList.toggle("hidden", !v.full_tunnel);
     if (!v.enabled) { text = `Off. Traffic goes straight out through the network the box is on.`; }
+    else if (v.signin) { dot = "captive"; text = `Paused for a sign-in page.`;
+      hint = "The network the box is on wants a login, which the tunnel can't get past. Until someone signs in (from the landing page), web pages go out around the VPN and everything else is blocked; the VPN comes back on by itself once the box is online, or after 15 minutes."; }
     else if (v.connected) { dot = "online"; text = `Connected to ${to} <span class="note">· handshake ${ago(v.handshake_age)}</span>${traffic}`; }
     else if (v.connected === null) { dot = "captive"; text = `On, sending traffic to ${to}.`; hint = "This router can't report the tunnel's state (luci-proto-wireguard isn't installed); re-run scripts/router-setup.sh while online."; }
     else { dot = "offline"; text = `On, but not connected to ${to} yet.`;
-      hint = "While the VPN is on and not connected, nothing reaches the internet (nothing leaks around it either). If this Wi-Fi has a sign-in page, turn the VPN off, sign in, then turn it back on. Otherwise check that the box is online and your home end is reachable."; }
+      hint = v.signin_window && v.full_tunnel
+        ? "While the VPN is on and not connected, nothing reaches the internet (nothing leaks around it either). If this Wi-Fi has a sign-in page, the box pauses the VPN for it within a minute or so. Otherwise check that the box is online and your home end is reachable."
+        : "While the VPN is on and not connected, nothing reaches the internet (nothing leaks around it either). If this Wi-Fi has a sign-in page, turn the VPN off, sign in, then turn it back on (or tick \"Pause it for hotel sign-in pages\"). Otherwise check that the box is online and your home end is reachable."; }
     if (v.enabled && !v.full_tunnel) hint = (hint ? hint + " " : "") + `Only these networks go through the tunnel: ${v.allowed_ips.map(esc).join(", ")}.`;
   }
   $("#vpnDot").className = "dot " + dot; $("#vpnText").innerHTML = text; $("#vpnHint").textContent = hint;
 }
+$("#vpnSignin").addEventListener("change", e => busy(e.target, async () => {
+  try { await api("PUT", "/api/admin/vpn/signin", { enabled: e.target.checked }); msg($("#vpnMsg"), "", true); }
+  catch (err) { e.target.checked = !e.target.checked; msg($("#vpnMsg"), err.message, false); }
+  await loadVpn();
+}));
 $("#vpnToggle").addEventListener("change", e => busy(e.target, async () => {
   try { await api("POST", "/api/admin/vpn/enabled", { enabled: e.target.checked }); msg($("#vpnMsg"), "", true); }
   catch (err) { e.target.checked = !e.target.checked; msg($("#vpnMsg"), err.message, false); $("#vpnSetup").open = true; }

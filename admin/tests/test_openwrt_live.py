@@ -13,8 +13,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import httpx  # noqa: E402
 
-from router import (BLOCK_PREFIX, PORTAL_DNS, PORTAL_RULE, UPSTREAM_NET, UPSTREAM_SECTION, VPN_FWD, VPN_NET,  # noqa: E402
-                    VPN_PEER, VPN_ZONE, WWAN_METRIC, OpenWrtRouter, RouterError, UbusError, block_rule_name)
+from router import (BLOCK_PREFIX, PORTAL_DNS, PORTAL_RULE, SIGNIN_BLOCK, SIGNIN_FLAG, SIGNIN_WEB,  # noqa: E402
+                    UPSTREAM_NET, UPSTREAM_SECTION, VPN_FWD, VPN_NET, VPN_PEER, VPN_ZONE, WWAN_METRIC,
+                    OpenWrtRouter, RouterError, UbusError, block_rule_name)
 from vpn import parse_wg_conf  # noqa: E402
 
 
@@ -186,6 +187,46 @@ async def main():
         st = await r.vpn_status()
         print("ok   VPN: wireguard interface + peer + vpn zone + forwarding, keys not shown, on/off; status:", st)
 
+        # ---- sign-in window (decision 0033) ----
+        assert await r.set_signin(True) is False, "a VPN that's off is never paused"
+        await r.set_vpn_enabled(True)
+        assert await r.set_signin(True) is True and await r.set_signin(True) is False
+        net, fw = await uci("network"), await uci("firewall")
+        assert net[VPN_NET]["disabled"] == "1" and net[VPN_NET][SIGNIN_FLAG] == "1", net[VPN_NET]
+        web, block = fw[SIGNIN_WEB], fw[SIGNIN_BLOCK]
+        assert web["proto"] == "tcp" and web["target"] == "ACCEPT" and set(web["dest_port"].split()) == {"80", "443"}, web
+        assert block["proto"] == "all" and block["target"] == "REJECT" and block["dest"] == "wan", block
+        cfg_now = await r.vpn_config()
+        assert cfg_now["enabled"] is True and cfg_now["signin"] is True, cfg_now
+        # a device paused while the window is open: its rule must come before "web may pass"
+        mac2 = "a4:83:e7:44:55:66"
+        await r.set_device_paused(mac2, True)
+        order = list(await uci("firewall"))
+        assert order.index(block_rule_name(mac2, "wan")) < order.index(SIGNIN_WEB) < order.index(SIGNIN_BLOCK), order
+        assert await r.set_signin(False) is True
+        net, fw = await uci("network"), await uci("firewall")
+        assert net[VPN_NET]["disabled"] == "0" and SIGNIN_FLAG not in net[VPN_NET], net[VPN_NET]
+        assert SIGNIN_WEB not in fw and SIGNIN_BLOCK not in fw
+        await r.set_signin(True)
+        await r.set_vpn_enabled(False)     # the admin's own switch ends a window too
+        net, fw = await uci("network"), await uci("firewall")
+        assert net[VPN_NET]["disabled"] == "1" and SIGNIN_FLAG not in net[VPN_NET] and SIGNIN_WEB not in fw
+        await r.set_device_paused(mac2, False)
+        print("ok   sign-in window: tunnel paused + web-only rules, pause rules stay first, closes cleanly")
+
+        # ---- the helper checks what it's given ----
+        for method, args in [("pause", {"macs": ["nope"]}), ("pause", {"macs": ["3c:22:fb:10:20:30; reboot"]}),
+                             ("vpn_set", {**{"private_key": "x", "public_key": pub, "addresses": ["10.8.0.2/24"],
+                                             "allowed_ips": ["0.0.0.0/0"], "endpoint_host": "h", "endpoint_port": 1}}),
+                             ("vpn_set", {"private_key": priv, "public_key": pub, "addresses": ["10.8.0.2/24'"],
+                                          "allowed_ips": ["0.0.0.0/0"], "endpoint_host": "h", "endpoint_port": 1}),
+                             ("vpn_set", {"private_key": priv, "public_key": pub, "addresses": ["10.8.0.2/24"],
+                                          "allowed_ips": ["0.0.0.0/0"], "endpoint_host": "h;id", "endpoint_port": 1})]:
+            res = await r.call("airplanemode", method, args)
+            assert res.get("error"), (method, args, res)
+        assert (await uci("network"))[VPN_NET]["private_key"] == priv, "a refused call changes nothing"
+        print("ok   the router's helper refuses bad MACs, keys, addresses and hosts")
+
         await r.set_device_paused(mac, False)
         fw = await uci("firewall")
         assert not [n for n in fw if n.startswith(BLOCK_PREFIX)], "unpause must remove both rules"
@@ -213,6 +254,11 @@ async def main():
                 ("luci-rpc", "getBoardJSON", {}),
                 ("luci.wireguard", "generateKeyPair", {}),
                 ("network.device", "set_state", {"name": "br-lan", "defer": True}),
+                # network and firewall only through the helper (decision 0033)
+                ("uci", "set", {"config": "firewall", "section": "airplanemode_x", "values": {"target": "ACCEPT"}}),
+                ("uci", "add", {"config": "firewall", "type": "rule", "values": {"src": "wan", "target": "ACCEPT"}}),
+                ("uci", "set", {"config": "network", "section": "lan", "values": {"ipaddr": "10.9.9.9"}}),
+                ("uci", "delete", {"config": "network", "section": "wan"}),
             ]
             for obj, method, args in denied:
                 try:
@@ -221,7 +267,8 @@ async def main():
                 except RouterError:
                     pass
             print(f"ok   restricted login is refused {len(denied)} out-of-scope calls "
-                  "(shell, files, system, rpcd, dropbear, rc, board info, key generation, device state)")
+                  "(shell, files, system, rpcd, dropbear, rc, board info, key generation, device state, "
+                  "direct network/firewall writes)")
 
 
 if __name__ == "__main__":

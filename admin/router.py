@@ -13,6 +13,8 @@ import copy
 import re
 import time
 
+# Section names and numbers below that live in `network` or `firewall` are written by the
+# router's helper (router/rpcd-airplanemode.sh, decision 0033); keep the two in step.
 UPSTREAM_SECTION = "airplanemode_up"   # the one STA interface we manage
 UPSTREAM_NET = "wwan"                  # its network interface, placed in the firewall's wan zone
 WWAN_METRIC = "20"                     # Ethernet WAN gets 10 (router-setup.sh), so a cable wins
@@ -33,6 +35,14 @@ VPN_ZONE_NAME = "vpn"
 VPN_FWD = "airplanemode_vpn_fwd"
 VPN_METRIC = "5"
 VPN_FRESH = 180                        # seconds: a handshake newer than this means the tunnel works
+
+# Sign-in window (decision 0033): a full tunnel can't come up behind a hotel sign-in page, so
+# the admin service may pause it for a few minutes. The tunnel interface stays configured but
+# disabled, marked with SIGNIN_FLAG; while the window is open only web traffic (TCP 80/443)
+# may go out around it, everything else from the hotspot is refused.
+SIGNIN_FLAG = "airplanemode_signin"
+SIGNIN_WEB = "airplanemode_signin_web"
+SIGNIN_BLOCK = "airplanemode_signin_block"
 
 # Paused devices: one firewall rule per device and outbound zone, so a paused device loses
 # the internet but still reaches the box's own apps.
@@ -190,6 +200,21 @@ class OpenWrtRouter:
                 return await self._rpc(self.sid, obj, method, args or {}, timeout)
             raise
 
+    async def _helper(self, method, args=None):
+        """Changes to `network` and `firewall` go through the router's own helper (rpcd plugin
+        "airplanemode", router/rpcd-airplanemode.sh, decision 0033): this login may not write
+        those configs itself. Returns True if the helper changed anything."""
+        try:
+            res = await self.call("airplanemode", method, args or {})
+        except UbusError as e:
+            if e.code in (3, 4, 6):  # no such object / method, or not allowed: an old setup
+                raise RouterError("The router's AirplaneMode helper is missing or out of date: "
+                                  "re-run scripts/router-setup.sh on the router.") from e
+            raise
+        if res.get("error"):
+            raise RouterError(f"The router refused: {res['error']}")
+        return bool(res.get("changed"))
+
     async def _uci(self, config, **kw):
         return (await self.call("uci", "get", {"config": config, **kw})).get("values", {})
 
@@ -267,23 +292,10 @@ class OpenWrtRouter:
                 else:
                     await self.call("uci", "delete", {"config": "dhcp", "section": name, "option": "address"})
                 changed = True
-        fw = await self._uci("firewall")
-        # Phones check for sign-in pages over plain HTTP (port 80). The port match also gives
-        # fw4 the TCP match nftables needs before it can DNAT to a port.
-        rule = {"name": "AirplaneMode offline popup", "src": "lan", "proto": "tcp", "src_dip": PORTAL_IP,
-                "src_dport": "80", "dest_ip": self.lan_ip, "dest_port": self.http_port, "target": "DNAT",
-                "enabled": "1" if on else "0"}
-        cur = fw.get(PORTAL_RULE)
-        if cur is None:
-            if on:
-                await self.call("uci", "add", {"config": "firewall", "type": "redirect", "name": PORTAL_RULE,
-                                               "values": rule})
-                changed = True
-        elif any(cur.get(k) != v for k, v in rule.items()):
-            await self.call("uci", "set", {"config": "firewall", "section": PORTAL_RULE, "values": rule})
+        if await self._helper("portal", {"on": bool(on)}):
             changed = True
         if changed:
-            await self._apply("dhcp", "firewall")
+            await self._apply("dhcp")
         return changed
 
     async def scan(self, radio):
@@ -313,23 +325,7 @@ class OpenWrtRouter:
         if wl.get(radio, {}).get(".type") != "wifi-device":
             raise RouterError(f"No such radio: {radio}.")
 
-        net = await self._uci("network")
-        if UPSTREAM_NET not in net:
-            await self.call("uci", "add", {"config": "network", "type": "interface", "name": UPSTREAM_NET,
-                                           "values": {"proto": "dhcp", "metric": WWAN_METRIC}})
-        elif net[UPSTREAM_NET].get("metric") != WWAN_METRIC:
-            await self.call("uci", "set", {"config": "network", "section": UPSTREAM_NET,
-                                           "values": {"metric": WWAN_METRIC}})
-        fw = await self._uci("firewall")
-        for name, s in fw.items():
-            if s.get(".type") == "zone" and s.get("name") == "wan":
-                nets = s.get("network") or []
-                nets = nets.split() if isinstance(nets, str) else list(nets)
-                if UPSTREAM_NET not in nets:
-                    await self.call("uci", "set", {"config": "firewall", "section": name,
-                                                   "values": {"network": nets + [UPSTREAM_NET]}})
-                break
-
+        await self._helper("uplink")
         values = {"device": radio, "mode": "sta", "network": UPSTREAM_NET, "ssid": ssid,
                   "encryption": encryption, "disabled": "0"}
         if key:
@@ -344,7 +340,7 @@ class OpenWrtRouter:
         else:
             await self.call("uci", "add", {"config": "wireless", "type": "wifi-iface", "name": UPSTREAM_SECTION,
                                            "values": values})
-        await self._apply("wireless", "network", "firewall")
+        await self._apply("wireless")
 
     async def leave(self):
         wl = await self._uci("wireless")
@@ -395,23 +391,6 @@ class OpenWrtRouter:
         await self.call("uci", "delete", {"config": "wireless", "section": hid})
         await self._apply("wireless")
 
-    # ---- helpers for sections the admin service owns ----
-    async def _put(self, config, name, stype, values, existing, drop=()):
-        """Create or update a named section; delete options in `drop` that aren't in `values`."""
-        cur = existing.get(name)
-        if cur is None:
-            await self.call("uci", "add", {"config": config, "type": stype, "name": name, "values": values})
-            return
-        await self.call("uci", "set", {"config": config, "section": name, "values": values})
-        for opt in drop:
-            if opt not in values and opt in cur:
-                await self.call("uci", "delete", {"config": config, "section": name, "option": opt})
-
-    async def _delete_sections(self, config, names, existing):
-        for n in names:
-            if n in existing:
-                await self.call("uci", "delete", {"config": config, "section": n})
-
     # ---- connected devices ----
     @staticmethod
     def _paused(fw):
@@ -461,33 +440,14 @@ class OpenWrtRouter:
                               "Re-run scripts/router-setup.sh).")
         return list(out.values())
 
-    async def _sync_blocks(self, paused, vpn_zone):
-        """Make the pause rules match `paused` (MACs), for wan and, if it exists, the VPN zone."""
-        fw = await self._uci("firewall")
-        want = {}
-        for mac in paused:
-            for zone in ["wan"] + ([VPN_ZONE_NAME] if vpn_zone else []):
-                want[block_rule_name(mac, zone)] = {
-                    "name": f"AirplaneMode pause {mac}", "src": "lan", "dest": zone, "src_mac": mac,
-                    "proto": "all", "target": "REJECT"}
-        for name in [n for n in fw if n.startswith(BLOCK_PREFIX) and n not in want]:
-            await self.call("uci", "delete", {"config": "firewall", "section": name})
-        for name, values in want.items():
-            cur = fw.get(name)
-            if cur is None or any(cur.get(k) != v for k, v in values.items()):
-                await self._put("firewall", name, "rule", values, fw)
-
     async def set_device_paused(self, mac, paused):
         mac = check_mac(mac)
         if not mac:
             raise RouterError("Which device? (MAC address missing)")
-        fw = await self._uci("firewall")
-        now = self._paused(fw)
+        now = self._paused(await self._uci("firewall"))
         want = (now | {mac}) if paused else (now - {mac})
-        if want == now:
-            return
-        await self._sync_blocks(want, VPN_ZONE in fw)
-        await self._apply("firewall")
+        if want != now:
+            await self._helper("pause", {"macs": sorted(want)})
 
     # ---- data use ----
     async def uplink_counters(self):
@@ -511,7 +471,9 @@ class OpenWrtRouter:
         i, p = net.get(VPN_NET), net.get(VPN_PEER)
         if not i or not p:
             return None
-        return {"enabled": i.get("disabled") != "1", "addresses": as_list(i.get("addresses")),
+        signin = i.get(SIGNIN_FLAG) == "1"
+        return {"enabled": i.get("disabled") != "1" or signin, "signin": signin,
+                "addresses": as_list(i.get("addresses")),
                 "dns": as_list(i.get("dns")), "endpoint": f"{p.get('endpoint_host')}:{p.get('endpoint_port')}",
                 "public_key": p.get("public_key"), "allowed_ips": as_list(p.get("allowed_ips"))}
 
@@ -531,45 +493,24 @@ class OpenWrtRouter:
                 "rx": num(peer.get("transfer_rx")), "tx": num(peer.get("transfer_tx"))}
 
     async def set_vpn(self, cfg, enabled=True):
-        net = await self._uci("network")
-        iface = {"proto": "wireguard", "private_key": cfg["private_key"], "addresses": cfg["addresses"],
-                 "metric": VPN_METRIC, "disabled": "0" if enabled else "1"}
-        if cfg.get("dns"):
-            iface["dns"] = cfg["dns"]
-        if cfg.get("mtu"):
-            iface["mtu"] = str(cfg["mtu"])
-        await self._put("network", VPN_NET, "interface", iface, net, drop=("dns", "mtu"))
-        peer = {"description": "AirplaneMode home VPN", "public_key": cfg["public_key"],
-                "endpoint_host": cfg["endpoint_host"], "endpoint_port": str(cfg["endpoint_port"]),
-                "allowed_ips": cfg["allowed_ips"], "route_allowed_ips": "1",
-                "persistent_keepalive": str(cfg["keepalive"])}
-        if cfg.get("preshared_key"):
-            peer["preshared_key"] = cfg["preshared_key"]
-        await self._put("network", VPN_PEER, f"wireguard_{VPN_NET}", peer, net, drop=("preshared_key",))
-        fw = await self._uci("firewall")
-        await self._put("firewall", VPN_ZONE, "zone", {
-            "name": VPN_ZONE_NAME, "network": [VPN_NET], "input": "REJECT", "output": "ACCEPT",
-            "forward": "REJECT", "masq": "1", "mtu_fix": "1"}, fw)
-        await self._put("firewall", VPN_FWD, "forwarding", {"src": "lan", "dest": VPN_ZONE_NAME}, fw)
-        await self._sync_blocks(self._paused(fw), True)
-        await self._apply("network", "firewall")
+        await self._helper("vpn_set", {
+            "private_key": cfg["private_key"], "addresses": cfg["addresses"], "dns": cfg.get("dns") or [],
+            "mtu": int(cfg.get("mtu") or 0), "public_key": cfg["public_key"],
+            "preshared_key": cfg.get("preshared_key") or "", "endpoint_host": cfg["endpoint_host"],
+            "endpoint_port": int(cfg["endpoint_port"]), "allowed_ips": cfg["allowed_ips"],
+            "keepalive": int(cfg.get("keepalive") or 0), "enabled": bool(enabled)})
 
     async def set_vpn_enabled(self, enabled):
-        net = await self._uci("network")
-        if VPN_NET not in net:
-            raise RouterError("No home VPN is set up yet.")
-        await self.call("uci", "set", {"config": "network", "section": VPN_NET,
-                                       "values": {"disabled": "0" if enabled else "1"}})
-        await self._apply("network")
+        await self._helper("vpn_enabled", {"enabled": bool(enabled)})
+
+    async def set_signin(self, on):
+        """Open or close the sign-in window. Idempotent; returns True if anything changed.
+        Opening needs a tunnel that's on; closing turns it back on only if the window had
+        turned it off."""
+        return await self._helper("signin", {"on": bool(on)})
 
     async def remove_vpn(self):
-        net = await self._uci("network")
-        await self._delete_sections("network", [VPN_PEER, VPN_NET], net)
-        fw = await self._uci("firewall")
-        paused = self._paused(fw)
-        await self._delete_sections("firewall", [VPN_FWD, VPN_ZONE], fw)
-        await self._sync_blocks(paused, False)
-        await self._apply("network", "firewall")
+        await self._helper("vpn_remove")
 
 
 # ---------------- Mock ----------------
@@ -682,11 +623,12 @@ class MockRouter:
             return "offline"
         if net["portal"] and net["ssid"] not in self.portal_cleared:
             # a full-tunnel VPN can't get past a sign-in page: everything just times out
+            # (unless the sign-in window has paused it)
             return "offline" if self._vpn_on() else "captive"
         return "online"
 
     def _vpn_on(self):
-        return bool(self.vpn and self.vpn["enabled"])
+        return bool(self.vpn and self.vpn["enabled"] and not self.vpn.get("signin"))
 
     # ---- devices, data use, VPN (mock) ----
     async def devices(self):
@@ -722,7 +664,8 @@ class MockRouter:
         if not self.vpn:
             return None
         c = self.vpn["cfg"]
-        return {"enabled": self.vpn["enabled"], "addresses": c["addresses"], "dns": c["dns"],
+        return {"enabled": self.vpn["enabled"], "signin": bool(self.vpn.get("signin")),
+                "addresses": c["addresses"], "dns": c["dns"],
                 "endpoint": f"{c['endpoint_host']}:{c['endpoint_port']}", "public_key": c["public_key"],
                 "allowed_ips": c["allowed_ips"]}
 
@@ -739,7 +682,13 @@ class MockRouter:
     async def set_vpn_enabled(self, enabled):
         if not self.vpn:
             raise RouterError("No home VPN is set up yet.")
-        self.vpn["enabled"] = bool(enabled)
+        self.vpn["enabled"], self.vpn["signin"] = bool(enabled), False
+
+    async def set_signin(self, on):
+        if not self.vpn or not self.vpn["enabled"] or bool(self.vpn.get("signin")) == bool(on):
+            return False
+        self.vpn["signin"] = bool(on)
+        return True
 
     async def remove_vpn(self):
         self.vpn = None

@@ -192,8 +192,10 @@ function describe(d) {
   if (d.internet === "online")
     return [d.via === "ethernet" ? "Online via Ethernet" : "Online",
       `Sharing ${where} with everyone on this hotspot${vpn.enabled && vpn.connected ? ", through your home VPN" : ""}.`];
+  if (vpn.signin && d.internet === "captive")
+    return ["Sign-in needed", `${d.via === "ethernet" ? "The wired connection" : net} wants a login. The home VPN is paused so you can sign in: only web pages get through until then, and the VPN comes back on by itself once you're online.`];
   if (vpn.enabled && d.via && d.internet === "offline")
-    return ["Waiting for the home VPN", `Connected to ${where}, but the VPN tunnel isn't up, so nothing goes out. If this Wi-Fi has a sign-in page, turn the VPN off in admin, sign in, then turn it back on.`];
+    return ["Waiting for the home VPN", `Connected to ${where}, but the VPN tunnel isn't up, so nothing goes out. If this Wi-Fi has a sign-in page, the box pauses the VPN for it within a minute or so; it will show up here.`];
   if (d.internet === "captive")
     return ["Sign-in needed", `${d.via === "ethernet" ? "The wired connection" : net} wants a login before it lets anyone online.`];
   if (d.joining) return ["Connecting…", `Joining ${d.joining}, a saved network. This takes about 20 seconds.`];

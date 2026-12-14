@@ -108,8 +108,10 @@ flowchart LR
 - **Home VPN.** Paste a WireGuard config (from your home router, wg-easy, PiVPN or a VPN
   service) into the admin panel. Everything from your hotspot then goes through the tunnel.
   The private key stays on the box. A VPN can't get past a hotel sign-in page, so at a new
-  hotel turn it off, sign in, and turn it back on; the landing page reminds you
-  ([decision 0010](docs/decisions/0010-home-vpn-devices-data-use.md)).
+  hotel the box pauses it for the sign-in: for a few minutes only web pages go out around
+  it, and it comes back on by itself once you're online. The admin can turn that off
+  ([decisions 0010](docs/decisions/0010-home-vpn-devices-data-use.md),
+  [0033](docs/decisions/0033-signin-window-and-router-helper.md)).
 - **Devices and data use.** The admin panel lists devices on your hotspots and can pause
   one device's internet (it keeps the box's apps). It also counts data used per network,
   measured on the box's uplink so it covers everyone.
@@ -172,7 +174,7 @@ Couch) aren't installed; the other seven are. *Not yet tested on real GL.iNet ha
 | Auto-join, Ethernet priority, offline popup (supervisor logic) | automated tests against the mock router; travel simulated in the browser |
 | Router side of those (route metrics, rebind off, popup DNS + firewall rule) | tested on real OpenWrt 24.10; the generated firewall ruleset passes nftables' own syntax check |
 | Home VPN, device pause, data use (logic) | automated tests against the mock router; panel checked in the browser |
-| Router side of those (WireGuard interface + zone, pause rules, ACL) | tested on real OpenWrt 24.10 in Docker; ruleset passes nftables' syntax check |
+| Router side of those (WireGuard interface + zone, pause rules, sign-in window, ACL + helper) | tested on real OpenWrt 24.10 in Docker; ruleset passes nftables' syntax check |
 | Live link status, scanning, reloading Wi-Fi on real radios, a real tunnel, DHCP leases, byte counters | **needs a real device:** see the checklist in [docs/testing.md](docs/testing.md) |
 | Full stack with the model (Gemma 4 E2B; six models compared, decision 0018) | tested on a PC with Docker Desktop; speed on the R6S not yet measured |
 
@@ -215,7 +217,8 @@ command builder for the options.
 
    `router-setup.sh` prepares the router, and is safe to run again:
    - creates a router login called `airplanemode` that can change Wi-Fi settings and
-     nothing else, and saves its random password in `.env` (re-running rotates it);
+     nothing else (plus a small helper for its network and firewall jobs), and saves its
+     random password in `.env` (re-running rotates it);
    - turns off DNS rebind protection so hotel sign-in pages load (keep it with
      `KEEP_REBIND_PROTECTION=1`);
    - points the name **`airplane.mode`** at the box;
@@ -288,7 +291,7 @@ kiosk/                the R6S's HDMI TV: TV Board (cage + Chromium), films from 
 hardware/*.env        per-device settings (copy one to .env, then add your secrets)
 scripts/update.sh     pull, build, start, pre-download the model while online
 scripts/router-setup.sh  prepare the router: Wi-Fi-only login, DNS, Ethernet priority, hotspot name (as root)
-router/               the access list for that login
+router/               the access list for that login, and its network/firewall helper
 docs/app-contract.md  what an app must do to plug in
 docs/app-ideas.md     apps worth building next
 docs/hardware.md      device setup details and caveats
@@ -318,9 +321,14 @@ docs/decisions/       why things are the way they are
   [docs/testing.md](docs/testing.md)).
 - The admin service never uses the router's root login. It signs in as `airplanemode`,
   whose access list ([router/rpcd-acl-airplanemode.json](router/rpcd-acl-airplanemode.json))
-  covers only the wireless, network, firewall and DNS settings, Wi-Fi, interface, DHCP-lease
-  and WireGuard status, and applying changes. It can't run commands, read files, or touch system settings, SSH or passwords.
-  This is tested against real OpenWrt ([decision 0008](docs/decisions/0008-least-privilege-router-login.md)).
+  lets it change only the wireless and DNS settings, and read Wi-Fi, interface, DHCP-lease and
+  WireGuard status. Network and firewall changes go through a small helper on the router
+  ([router/rpcd-airplanemode.sh](router/rpcd-airplanemode.sh)) that does seven fixed jobs
+  (upstream interface, offline popup, home VPN, device pause, sign-in window) on its own
+  sections only and checks every value. It can't run commands, read files, or touch system
+  settings, SSH or passwords. This is tested against real OpenWrt
+  ([decisions 0008](docs/decisions/0008-least-privilege-router-login.md),
+  [0033](docs/decisions/0033-signin-window-and-router-helper.md)).
 - `.env` holds the admin password and that limited router password. It's mode 600 and
   ignored by git. Anyone who can sign in to the admin panel can change your Wi-Fi settings,
   so pick a real password for your hotspot.

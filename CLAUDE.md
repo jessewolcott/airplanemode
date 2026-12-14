@@ -9,7 +9,7 @@ their own repos (`../airplanemode-darklight`, `../airplanemode-drop`, `../airpla
 one-line installer is
 `../airplanemode-site`, live at https://airplanemode.xin (GitHub Pages, own domain; decisions
 0011, 0012, 0019).
-Start with `README.md`, then `docs/decisions/` (0001–0032). They explain *why* things are
+Start with `README.md`, then `docs/decisions/` (0001–0033). They explain *why* things are
 the way they are.
 
 ## Environment (Jesse's Windows machine)
@@ -62,13 +62,19 @@ VS Code tasks (`.vscode/tasks.json`) wrap all of the above.
   `scripts/router-setup.sh`). It's never root and never a privileged container. **A new ubus
   call or uci config means updating the ACL file**, re-running `router-setup.sh` on the
   router, and the denied-calls list in `admin/tests/test_openwrt_live.py`.
-- Save changes with **`uci apply`**, not `uci commit`: ubus sessions aren't allowed to
-  commit (found by testing against real OpenWrt).
+- The login writes only `wireless` and `dhcp` itself. **`network` and `firewall` change only
+  through the router helper** `router/rpcd-airplanemode.sh` (rpcd plugin `airplanemode`, one
+  method per job, fixed section names, values checked; decision 0033). A new network/firewall
+  change means a new helper method (plus the ACL's method list and the live test); keep its
+  section names in step with `admin/router.py`.
+- Save `wireless`/`dhcp` changes with **`uci apply`**, not `uci commit`: ubus sessions aren't
+  allowed to commit (found by testing against real OpenWrt). The helper commits its own.
 - Names the admin service owns: `wireless.airplanemode_up` (STA), network `wwan` (metric 20),
   firewall redirect `airplanemode_portal`, dnsmasq address `/#/10.255.255.1` (offline popup),
   home VPN: network `amvpn` (wireguard, metric 5) + `airplanemode_vpn_peer`, firewall zone
   `airplanemode_vpn` (name `vpn`) + forwarding `airplanemode_vpn_fwd`; device pause: firewall
-  rules `airplanemode_block_<mac>[_vpn]`. Don't touch other sections. Rules must never point
+  rules `airplanemode_block_<mac>[_vpn]`; sign-in window: `amvpn.airplanemode_signin` + rules
+  `airplanemode_signin_web`/`_block` (after the pause rules). Don't touch other sections. Rules must never point
   at a zone that doesn't exist (fw4 refuses the whole ruleset).
 - Every endpoint that changes the router takes `router_lock` (main.py): the supervisor and
   requests share one ubus session and `uci apply` applies everything staged.
@@ -252,6 +258,14 @@ Done and pushed (CI green):
   mpv/Jellyfin in CI and against a real Jellyfin 10.10.7 in Docker (`llm/tv-player.md`);
   **untested on the R6S** (HDMI sound card, GPU output, hardware decode). Released: Cinema 0.3.0.
 
+- Sign-in window + router helper (decision 0033): a full-tunnel home VPN stuck behind a hotel
+  sign-in page is paused for it (about a minute in; web only, everything else refused; back on
+  once online, after 15 min, or 2 min with no sign-in page found; admin switch). The login no
+  longer writes `network`/`firewall`: the rpcd plugin `router/rpcd-airplanemode.sh` does those
+  seven jobs (installed by `router-setup.sh`; `update.sh` warns when it's out of date). Checked
+  by tests, in the dev stack (mock hotel sign-in with the VPN on) and against OpenWrt 24.10 in
+  Docker as the restricted login (fw4 + `nft -c` accept the ruleset); untested on hardware.
+
 **No real hardware has been tested yet.** The R6S build is in progress. Parts:
 - NanoPi R6S 8 GB with the metal case,
 - ALFA AWUS036ACHM (MT7610U) for upstream,
@@ -263,10 +277,9 @@ Open follow-ups:
 1. Work through `docs/testing.md` → *On the device: checklist* once hardware arrives.
 2. Measure model tokens/s on the R6S (record it in a new decision), try the QAT Q4_0 build, and
    maybe spike RKLLM (NPU).
-3. Home VPN: bypass the tunnel automatically for hotel sign-in pages (decision 0010).
-4. Narrow the restricted login's `network`/`firewall` write access (decision 0008
-   consequences) if it ever matters.
-5. Get a native speaker to review the homepage translations (Vietnamese and Japanese first),
+3. Get a native speaker to review the homepage translations (Vietnamese and Japanese first),
    and First aid's phrases (`../airplanemode-firstaid/data/phrases.json`).
-6. First aid: copy the US embassy addresses/phones for DE, IT, PT, NL, JP, VN, TH, AU from each
-   embassy's Contact page by hand (the sites refuse automated requests), then empty `unchecked`.
+4. First aid: release the US embassy data (copied 2026-12-13 in a browser from each embassy's
+   Contact page; a First aid release after 0.1.0). Still `unchecked`, because the pages don't
+   say: NL's general phone, TH's after-hours line, AU's after-hours number, and every
+   country's British embassy phone (GOV.UK lists none).

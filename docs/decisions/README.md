@@ -36,3 +36,6 @@ rewriting history.
 | [0028](0028-default-hotspot-name.md) | Hotspots start as `airplane.mode-XXXXXX` with a generated password |
 | [0029](0029-known-networks.md) | Known public networks: labelled in scans, one-tap join, auto-join only when ticked |
 | [0030](0030-first-aid.md) | First aid: hand-checked emergency data, no model; the country from the phone's time zone and the box's public IP |
+| [0031](0031-hdmi-kiosk.md) | TV mode: TV Board on the box's HDMI port, with the time zone from the phones |
+| [0032](0032-tv-player-jellyfin.md) | Films on the hotel TV: a TV player in the kiosk, Cinema's remote, and Jellyfin's "Play on" |
+| [0033](0033-signin-window-and-router-helper.md) | The home VPN pauses itself (web only) for hotel sign-in pages; network/firewall changes only through a router helper |

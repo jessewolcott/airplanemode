@@ -41,6 +41,7 @@ Admin (password, cookie session):
   GET  /api/admin/vpn         home VPN settings (never the private key) + tunnel state
   PUT  /api/admin/vpn         {config: WireGuard .conf text, enabled}
   POST /api/admin/vpn/enabled {enabled}
+  PUT  /api/admin/vpn/signin  {enabled}  may the sign-in window pause the tunnel (decision 0033)
   DELETE /api/admin/vpn
   GET  /api/admin/apps        every installed app, with "enabled" (on the menu or not)
   PUT  /api/admin/apps/{id}   {enabled}                    (hide/show an app on the menu)
@@ -52,6 +53,7 @@ Background supervisor (every SUPERVISE_INTERVAL seconds):
   - no uplink at all (no Ethernet, no Wi-Fi link) -> join the strongest saved network in range
   - no uplink for a while -> turn on the offline popup; any uplink -> turn it off immediately
   - online -> note which country the public IP is in (GEO_URL, every 30 min; not through the home VPN)
+  - full-tunnel VPN stuck behind a sign-in page -> pause it for the sign-in, web only (decision 0033)
 """
 import asyncio
 import hmac
@@ -98,6 +100,10 @@ TV_PAGE = "/tv/screen"                                     # what the HDMI kiosk
 BOX_TZ = os.getenv("BOX_TZ", "")                           # time zone until a phone reports one (.env TZ)
 TZ_RE = re.compile(r"^[A-Za-z]+(?:/[A-Za-z0-9_+\-]+){1,2}$")
 TZ_KEEP = 6 * 3600                                         # phones' zones count this long
+SIGNIN_AFTER = int(os.getenv("SIGNIN_AFTER_TICKS", "2"))   # stuck ticks before the sign-in window opens
+SIGNIN_MAX = 900                                           # seconds a window may stay open
+SIGNIN_GIVE_UP = 120                                       # ...or this long if it never finds a sign-in page
+SIGNIN_QUIET = 600                                         # don't retry the same network this soon after that
 
 
 def load_known(path):
@@ -340,6 +346,7 @@ class Supervisor:
         elif self.counters:
             self.counters, self.session = {}, None
         self.last = {"linked": linked, "ethernet": eth.get("connected"), "wifi": wifi.get("connected"),
+                     "uplink": "ethernet" if eth.get("connected") else wifi.get("ssid"),
                      "action": action, "joining": self.joining}
         if action:
             log.info("supervisor: %s", action)
@@ -460,6 +467,98 @@ class Locator:
 locator = Locator()
 
 
+# ---------------- home VPN vs. hotel sign-in pages (decision 0033) ----------------
+class SigninWindow:
+    """A full-tunnel VPN can't come up behind a hotel sign-in page: the page needs the hotel's
+    network, the tunnel needs the page done. When the tunnel is stuck on an uplink (the probe
+    sees a sign-in page, or nothing at all and no fresh handshake) for SIGNIN_AFTER ticks, the
+    tunnel is paused and only web traffic (TCP 80/443) may go out around it, so someone can
+    sign in from the landing page. As soon as the probe gets through (or after SIGNIN_MAX, or
+    SIGNIN_GIVE_UP without ever seeing a sign-in page, or when the uplink goes) the tunnel comes
+    back. The admin can turn this off; then the tunnel stays a strict kill switch."""
+
+    def __init__(self):
+        self.stuck = 0
+        self.opened = None        # monotonic time the window opened (None = closed)
+        self.saw_page = False     # did the probe see a sign-in page while it was open?
+        self.uplink = None
+        self.quiet = {}           # uplink -> monotonic time before which we don't try again
+
+    def _reset(self):
+        self.stuck, self.opened, self.saw_page = 0, None, False
+
+    async def close(self, why, now, quiet=False):
+        if await router.set_signin(False):
+            log.info("sign-in window closed: %s", why)
+        if quiet and self.uplink:
+            self.quiet[self.uplink] = now + SIGNIN_QUIET
+        self._reset()
+        _bust()
+        return f"VPN back on ({why})"
+
+    async def check(self, linked, uplink, now=None):
+        """One supervisor tick (holding router_lock). Returns what it did, or None."""
+        now = time.monotonic() if now is None else now
+        if uplink != self.uplink:
+            self.stuck, self.uplink = 0, uplink
+        cfg = await router.vpn_config()
+        if not cfg or not cfg["enabled"] or not full_tunnel(cfg["allowed_ips"]):
+            self._reset()
+            return None
+        if cfg.get("signin"):
+            if self.opened is None:       # the admin service restarted with a window open
+                self.opened = now
+            if not linked:
+                return await self.close("the uplink went away", now)
+            state, _ = await probe()
+            self.saw_page = self.saw_page or state == "captive"
+            if state == "online":
+                return await self.close("online" if self.saw_page else "no sign-in page here", now,
+                                        quiet=not self.saw_page)
+            if now - self.opened > SIGNIN_MAX:
+                return await self.close("the sign-in took too long", now, quiet=True)
+            if not self.saw_page and now - self.opened > SIGNIN_GIVE_UP:
+                return await self.close("no sign-in page found", now, quiet=True)
+            return None
+        if self.opened is not None:   # closed by someone else (the admin turned the VPN off or on)
+            self._reset()
+        if store.data.get("vpn_signin_off") or not linked or now < self.quiet.get(uplink, 0):
+            self.stuck = 0
+            return None
+        state, _ = await probe()
+        if state == "online":
+            self.stuck = 0
+            return None
+        if state != "captive":
+            st = await router.vpn_status()
+            hs = st.get("handshake")
+            if st.get("up") is None or (hs and time.time() - hs < VPN_FRESH):
+                self.stuck = 0    # can't tell, or the tunnel did just work: leave it alone
+                return None
+        self.stuck += 1
+        if self.stuck < SIGNIN_AFTER:
+            return None
+        if not await router.set_signin(True):
+            return None
+        self._reset()
+        self.opened = now
+        log.info("sign-in window opened on %s: the home VPN is paused, web only", uplink)
+        _bust()
+        return "VPN paused for a sign-in page"
+
+    async def online_now(self):
+        """The landing page's probe got through while the window was open: close it now rather
+        than at the next tick, so the gap without the tunnel stays short."""
+        async with router_lock:
+            cfg = await router.vpn_config()
+            if cfg and cfg.get("signin"):
+                self.saw_page = True
+                await self.close("online", time.monotonic())
+
+
+signin = SigninWindow()
+
+
 async def _supervise_forever():
     await asyncio.sleep(3)
     while True:
@@ -467,6 +566,11 @@ async def _supervise_forever():
             await supervisor.tick()
         except Exception as e:  # never let the loop die
             log.warning("supervisor tick failed: %s", e)
+        try:
+            async with router_lock:
+                await signin.check(supervisor.last.get("linked"), supervisor.last.get("uplink"))
+        except Exception as e:
+            log.warning("sign-in window check failed: %s", e)
         try:
             await presence.track()
         except Exception as e:
@@ -511,6 +615,7 @@ async def vpn_summary():
     hs = st.get("handshake")
     age = int(time.time() - hs) if hs else None
     return {"configured": True, **cfg, "full_tunnel": full_tunnel(cfg["allowed_ips"]),
+            "signin_window": not store.data.get("vpn_signin_off"),
             "up": st.get("up"), "handshake_age": age,
             # None = can't tell (luci-proto-wireguard not installed)
             "connected": None if st.get("up") is None else bool(age is not None and age < VPN_FRESH),
@@ -564,13 +669,15 @@ async def status(request: Request, refresh: bool = False, tz: str = ""):
         linked = eth.get("connected") or wifi.get("connected")
         # no uplink at all: don't probe (DNS may be answering with the offline popup address)
         internet, login_url = await probe() if linked or eth.get("connected") is None else ("offline", None)
+        if internet == "online" and signin.opened is not None:
+            asyncio.create_task(signin.online_now())
         via = "ethernet" if eth.get("connected") else "wifi" if wifi.get("connected") else None
         try:
             vpn = await vpn_summary()
         except RouterError:
             vpn = {"configured": False}
         _status_cache.update(at=now, value={
-            "vpn": {k: vpn.get(k) for k in ("configured", "enabled", "connected")},
+            "vpn": {k: vpn.get(k) for k in ("configured", "enabled", "connected", "signin")},
             "internet": internet, "login_url": login_url, "via": via,
             "upstream": {"ssid": wifi.get("ssid"), "connected": wifi.get("connected"), "signal": wifi.get("signal")},
             "ethernet": {"connected": eth.get("connected")},
@@ -1161,6 +1268,21 @@ async def vpn_enabled(body: VpnEnabled, _=Depends(require_admin)):
         await router.set_vpn_enabled(body.enabled)
     _bust()
     return {"ok": True}
+
+
+class SigninSetting(BaseModel):
+    enabled: bool
+
+
+@app.put("/api/admin/vpn/signin")
+async def vpn_signin(body: SigninSetting, _=Depends(require_admin)):
+    store.data["vpn_signin_off"] = not body.enabled
+    store.save()
+    if not body.enabled:
+        async with router_lock:
+            await signin.close("turned off by the admin", time.monotonic())
+    _bust()
+    return {"ok": True, "enabled": body.enabled}
 
 
 @app.delete("/api/admin/vpn")

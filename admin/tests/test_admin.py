@@ -367,7 +367,7 @@ def test_vpn_api():
     assert v["connected"] is False                           # no uplink yet
     main.router.ethernet = True
     s = ok(c.get("/api/status?refresh=1"))
-    assert s["vpn"] == {"configured": True, "enabled": True, "connected": True}, s
+    assert s["vpn"] == {"configured": True, "enabled": True, "connected": True, "signin": False}, s
     assert KEY_A not in str(s) and "home.example.net" not in str(s)
     # behind a hotel sign-in page the tunnel can't come up: the page must say so
     main.router.ethernet = False
@@ -380,6 +380,83 @@ def test_vpn_api():
     ok(c.delete("/api/admin/vpn", headers=H))
     assert ok(c.get("/api/admin/vpn")) == {"configured": False}
     assert c.post("/api/admin/vpn/enabled", headers=H, json={"enabled": True}).status_code == 400
+
+
+def signin_check(now):
+    async def go():
+        async with main.router_lock:
+            return await main.signin.check(main.supervisor.last.get("linked"), main.supervisor.last.get("uplink"), now)
+    tick(now)
+    return asyncio.run(go())
+
+
+def test_signin_window():
+    """Decision 0033: a full tunnel stuck behind a hotel sign-in page is paused for the sign-in
+    (web only), then comes back by itself once the box is online."""
+    reset_world()
+    r = main.router
+    main.signin.__init__()
+    main.store.data.pop("vpn_signin_off", None)
+    r.portal_cleared.discard("Gate 14 Free WiFi")
+    ok(c.put("/api/admin/vpn", headers=H, json={"config": WG_CONF}))
+    assert ok(c.get("/api/admin/vpn"))["signin_window"] is True
+    ok(c.post("/api/admin/upstream", headers=H, json={"radio": "radio0", "ssid": "Gate 14 Free WiFi", "encryption": "none"}))
+    assert signin_check(1000) is None                     # one stuck tick isn't enough
+    assert signin_check(1030) == "VPN paused for a sign-in page"
+    s = ok(c.get("/api/status?refresh=1"))
+    assert s["internet"] == "captive" and s["login_url"] and s["vpn"]["signin"] is True, s
+    assert s["vpn"]["enabled"] is True, "the admin's choice (VPN on) doesn't change"
+    assert signin_check(1060) is None                     # still waiting for someone to sign in
+    c.post("/api/mock/portal", follow_redirects=False)  # someone signs in
+    s = ok(c.get("/api/status?refresh=1"))                # the landing page's probe closes it at once
+    import time as _t
+    for _ in range(50):
+        if not r.vpn.get("signin"):
+            break
+        _t.sleep(0.02)
+    assert r.vpn["signin"] is False and r.vpn["enabled"] is True, r.vpn
+    s = ok(c.get("/api/status?refresh=1"))
+    assert s["internet"] == "online" and s["vpn"]["connected"] is True and s["vpn"]["signin"] is False, s
+    assert signin_check(1090) is None                     # the tunnel works: nothing to do
+
+    # a network where the tunnel fails for another reason (no sign-in page): give up, keep quiet
+    r.portal_cleared.discard("Gate 14 Free WiFi")
+    main.signin.__init__()
+    signin_check(2000)
+    assert signin_check(2030) == "VPN paused for a sign-in page"
+    r.portal_cleared.add("Gate 14 Free WiFi")             # probe now gets through without any page
+    assert signin_check(2060).startswith("VPN back on (no sign-in page here")
+    r.portal_cleared.discard("Gate 14 Free WiFi")
+    assert signin_check(2090) is None and signin_check(2120) is None, "same network: quiet for a while"
+    assert signin_check(2000 + main.SIGNIN_QUIET + 100) is None
+    assert signin_check(2000 + main.SIGNIN_QUIET + 130) == "VPN paused for a sign-in page"
+    # the window gives up after SIGNIN_MAX, and closes when the uplink goes
+    assert signin_check(2000 + main.SIGNIN_QUIET + 130 + main.SIGNIN_MAX + 31).startswith("VPN back on (the sign-in took")
+    main.signin.__init__()
+    signin_check(5000)
+    assert signin_check(5030) == "VPN paused for a sign-in page"
+    r.in_range.discard("Gate 14 Free WiFi")
+    assert signin_check(5060).startswith("VPN back on (the uplink went away")
+    assert r.vpn["signin"] is False
+
+    # the admin can turn it off: the tunnel stays a strict kill switch
+    r.in_range.add("Gate 14 Free WiFi")
+    main.signin.__init__()
+    signin_check(6000)
+    assert signin_check(6030) == "VPN paused for a sign-in page"
+    assert ok(c.put("/api/admin/vpn/signin", headers=H, json={"enabled": False}))["enabled"] is False
+    assert r.vpn["signin"] is False and ok(c.get("/api/admin/vpn"))["signin_window"] is False
+    assert signin_check(6060) is None and signin_check(6090) is None
+    ok(c.put("/api/admin/vpn/signin", headers=H, json={"enabled": True}))
+    # a VPN that's switched off, or only for some addresses, is never touched
+    ok(c.post("/api/admin/vpn/enabled", headers=H, json={"enabled": False}))
+    main.signin.__init__()
+    assert signin_check(7000) is None and signin_check(7030) is None
+    ok(c.delete("/api/admin/vpn", headers=H))
+    ok(c.put("/api/admin/vpn", headers=H, json={"config": WG_CONF.replace("0.0.0.0/0, ::/0", "10.0.0.0/8")}))
+    assert signin_check(7060) is None and signin_check(7090) is None
+    ok(c.delete("/api/admin/vpn", headers=H))
+    r.portal_cleared.add("Gate 14 Free WiFi")
 
 
 def test_devices_pause():
